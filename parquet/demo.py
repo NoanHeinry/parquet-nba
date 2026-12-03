@@ -582,14 +582,14 @@ def player_awards(pid: int) -> dict:
 
 def league_game_log(season: str, season_type: str) -> dict:
     """Journal de tous les matchs des joueurs fictifs (assemblé à partir de leurs journaux)."""
-    hdr = ["SEASON_ID", "PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "TEAM_ABBREVIATION", "GAME_ID", "GAME_DATE", "MATCHUP", "WL", "PTS", "REB", "AST", "STL", "BLK", "FG3M"]
+    hdr = ["SEASON_ID", "PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "TEAM_ABBREVIATION", "GAME_ID", "GAME_DATE", "MATCHUP", "WL", "MIN", "PTS", "REB", "AST", "STL", "BLK", "FG3M"]
     rows = []
     for pid, p in PLAYERS.items():
         gl = player_gamelog(pid, season, season_type)["resultSets"][0]
         idx = {h: i for i, h in enumerate(gl["headers"])}
         for r in gl["rowSet"]:
             rows.append([r[idx["SEASON_ID"]], pid, f"{p['first']} {p['last']}", p["teamId"], p["tri"], f"{r[idx['Game_ID']]}{pid % 7}",
-                         r[idx["GAME_DATE"]], r[idx["MATCHUP"]], r[idx["WL"]], r[idx["PTS"]], r[idx["REB"]], r[idx["AST"]], r[idx["STL"]],
+                         r[idx["GAME_DATE"]], r[idx["MATCHUP"]], r[idx["WL"]], r[idx["MIN"]], r[idx["PTS"]], r[idx["REB"]], r[idx["AST"]], r[idx["STL"]],
                          r[idx["BLK"]], r[idx["FG3M"]]])
     return wrap(rs("LeagueGameLog", hdr, rows))
 

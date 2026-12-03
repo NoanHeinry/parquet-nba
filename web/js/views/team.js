@@ -9,6 +9,7 @@ import { team, teamBand, teamColor, teams } from "../teams.js";
 import { iconCalendar, iconStar } from "../icons.js";
 import { injuryRow, movesByDay, reportSource } from "../news.js";
 import { poster } from "../poster.js";
+import { openAgenda } from "../agenda.js";
 
 const SOCIAL = { Facebook: "Facebook", Instagram: "Instagram", Twitter: "X (Twitter)", X: "X", Website: "Site officiel", Tiktok: "TikTok", YouTube: "YouTube" };
 
@@ -351,13 +352,21 @@ function scheduleView(container, t, ctx) {
             "a",
             { class: "btn", href: `/api/team/${t.id}/calendar.ics`, download: `parquet-${t.tri.toLowerCase()}-${data.season}.ics`, title: "Fichier à importer dans Google Agenda, Apple Calendrier ou Outlook" },
             iconCalendar(15),
-            "Ajouter à mon agenda"
-          )
+            "Télécharger le calendrier"
+          ),
+          agendaBtn(t.id)
         ),
         list,
       ];
     }
   );
+}
+
+// S'abonner : toutes les équipes favorites (et celle-ci) dans l'agenda, mis à jour tout seul.
+function agendaBtn(teamId) {
+  const b = h("button", { type: "button", class: "btn primary", title: "Agenda qui se met à jour tout seul" }, iconCalendar(15), "M'abonner (mes équipes favorites)");
+  b.addEventListener("click", () => openAgenda(teamId));
+  return b;
 }
 
 function scheduleRow(g, teamId) {

@@ -72,3 +72,37 @@ class SplitRecordsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Rule65Tests(unittest.TestCase):
+    def test_counted_games_and_eligibility(self):
+        from parquet import season
+
+        log = [{"PLAYER_ID": 1, "MIN": 34}] * 50 + [{"PLAYER_ID": 1, "MIN": 17}] * 5 + [{"PLAYER_ID": 1, "MIN": 9}] * 3 + [{"PLAYER_ID": 2, "MIN": 22}] * 65
+        c = season.counted_games(log)
+        self.assertEqual(c[1], {"q20": 50, "q15": 5, "counted": 52})  # 2 matchs entre 15 et 20 minutes au plus
+        self.assertEqual(season.eligibility(c[2]["counted"], 10)["status"], "ok")
+        e = season.eligibility(52, 20)
+        self.assertEqual((e["status"], e["need"], e["canMiss"]), ("possible", 13, 7))
+        self.assertEqual(season.eligibility(52, 12)["status"], "out")
+
+
+class ProjectionTests(unittest.TestCase):
+    def test_projection_is_sane(self):
+        from parquet import season, teams_meta
+
+        east = [t for t in teams_meta.TEAMS if t["conf"] == "East"]
+        west = [t for t in teams_meta.TEAMS if t["conf"] == "West"]
+        rows = [{"teamId": t["id"], "conf": t["conf"], "w": 50 - 3 * i, "l": 20 + 3 * i} for i, t in enumerate(east)]
+        rows += [{"teamId": t["id"], "conf": t["conf"], "w": 35, "l": 35} for t in west]
+        games = [(east[i]["id"], east[(i + k) % 15]["id"]) for i in range(15) for k in range(1, 13)]
+        games += [(west[i]["id"], west[(i + k) % 15]["id"]) for i in range(15) for k in range(1, 13)]
+        p = season.project(rows, games, runs=400, seed=1)
+        first, last = p[east[0]["id"]], p[east[-1]["id"]]
+        self.assertGreater(first["p6"], 0.95)
+        self.assertLess(last["p10"], 0.05)
+        self.assertTrue(all(0 <= x["p6"] <= x["p10"] <= 1 for x in p.values()))
+        self.assertEqual(round(sum(x["p6"] for t, x in p.items() if t in {e["id"] for e in east}), 2), 6.0)
+        self.assertGreaterEqual(first["need10"], 0)
+        self.assertAlmostEqual(season.win_prob(0.5, 0.5), 0.53)
+        self.assertGreater(season.win_prob(0.7, 0.3), 0.8)

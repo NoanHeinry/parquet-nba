@@ -16,6 +16,7 @@ ENV_YOUTUBE = "PARQUET_YOUTUBE_KEY"
 
 _path: Path | None = None
 _lock = threading.Lock()
+_agenda_secret = ""
 
 
 def init(path: Path | None) -> None:
@@ -67,3 +68,23 @@ def youtube_key() -> tuple[str, str]:
 def youtube_status() -> dict:
     key, source = youtube_key()
     return {"configured": bool(key), "source": source, "hint": f"…{key[-4:]}" if len(key) >= 8 else ""}
+
+
+def agenda_token(team_ids: list[int]) -> str:
+    """Jeton de l'adresse d'abonnement à l'agenda : l'agenda du téléphone (ou Google Agenda) lit
+    cette adresse sans le code d'accès de Parquet, le jeton prouve qu'elle vient bien d'ici."""
+    import hashlib
+    import hmac
+    import secrets
+
+    global _agenda_secret
+    secret = load().get("agendaSecret") or _agenda_secret
+    if not secret:
+        secret = secrets.token_hex(16)
+        try:
+            save({"agendaSecret": secret})
+        except (OSError, RuntimeError):
+            pass  # sans fichier de réglages : le jeton vaut jusqu'au redémarrage
+        _agenda_secret = secret
+    msg = ",".join(str(t) for t in sorted(set(team_ids))).encode()
+    return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()[:20]

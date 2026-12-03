@@ -187,10 +187,10 @@ def _season_game_log() -> tuple[list[dict], str, dict]:
                 "leaguegamelog",
                 {"Counter": 0, "Direction": "DESC", "LeagueID": "00", "PlayerOrTeam": "P", "Season": s, "SeasonType": "Regular Season", "Sorter": "DATE"},
             )
-            keep = ("PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "TEAM_ABBREVIATION", "GAME_ID", "GAME_DATE", "MATCHUP", "WL", "PTS", "REB", "AST", "STL", "BLK", "FG3M")
+            keep = ("PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "TEAM_ABBREVIATION", "GAME_ID", "GAME_DATE", "MATCHUP", "WL", "MIN", "PTS", "REB", "AST", "STL", "BLK", "FG3M")
             return [{k: r.get(k) for k in keep} for r in result_sets(raw).get("LeagueGameLog", [])]
 
-        rows, last_meta = nba._cache().get(f"leaguegamelog:{season_label}", ttl, fetch)
+        rows, last_meta = nba._cache().get(f"leaguegamelog2:{season_label}", ttl, fetch)
         if rows:
             return rows, season_label, last_meta
     return [], nba.current_season(), last_meta

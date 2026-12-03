@@ -641,5 +641,23 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(send({"videoId": "qz1LM3gsHNw"}), 200)
         self.assertIn("qz1LM3gsHNw", extras.reported_blocked())
 
+    def test_agenda_subscription_for_several_teams(self):
+        link = self.get("/api/agenda/lien?equipes=1610612747,1610612759,999")
+        self.assertEqual(link["teams"], [1610612747, 1610612759])
+        with urllib.request.urlopen(self.base + link["path"]) as r:
+            self.assertTrue(r.headers["Content-Type"].startswith("text/calendar"))
+            body = r.read().decode()
+        self.assertIn("X-WR-CALNAME:NBA · Lakers\\, Spurs", body)
+        self.assertIn("REFRESH-INTERVAL", body)
+        self.assertTrue(any(x in body for x in ("LAL @", "@ LAL")) and any(x in body for x in ("SAS @", "@ SAS")))
+        self.assertIn(self.base.split("//")[1], body, "lien vers ce Parquet, pas localhost")
+        # Jeton faux, ou jeton d'une autre liste d'équipes : refusé.
+        bad = link["path"].replace(link["path"].split("/")[2], "0" * 20)
+        other = link["path"].replace("1610612759", "1610612738")
+        for path in (bad, other):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(self.base + path)
+            self.assertEqual(ctx.exception.code, 404)
+
 if __name__ == "__main__":
     unittest.main()

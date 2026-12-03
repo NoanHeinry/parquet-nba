@@ -1925,14 +1925,24 @@ def _ics_fold(line: str) -> list[str]:
 
 
 def team_calendar_ics(team_id: int) -> tuple[str, str]:
-    """Calendrier de la saison d'une équipe au format iCalendar.
-
-    Les horaires sont écrits en UTC : l'agenda (Google, Apple, Outlook) les affiche
-    à l'heure locale. Les scores ne sont pas inclus, pour ne rien dévoiler dans l'agenda.
-    """
+    """Calendrier de la saison d'une équipe au format iCalendar (fichier à importer)."""
     meta_team = teams_meta.team(team_id)
     if not meta_team:
         raise SourceError("Équipe inconnue", status=404, source="Parquet")
+    sched, _ = schedule()
+    body = calendar_ics([team_id], f"{meta_team['fullName']} {sched['season']}")
+    return body, f"parquet-{meta_team['tri'].lower()}-{sched['season']}.ics"
+
+
+def calendar_ics(team_ids: list[int], name: str, base_url: str = "http://localhost:8765") -> str:
+    """Matchs de la saison de plusieurs équipes au format iCalendar.
+
+    Les horaires sont écrits en UTC : l'agenda (Google, Apple, Outlook) les affiche à l'heure
+    locale. Les scores ne sont pas inclus, pour ne rien dévoiler dans l'agenda. Un agenda abonné
+    (adresse webcal://) relit ce fichier tout seul : les horaires changés et les matchs de playoffs
+    ajoutés y arrivent sans rien refaire.
+    """
+    wanted = set(team_ids)
     sched, _ = schedule()
     now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = [
@@ -1941,12 +1951,14 @@ def team_calendar_ics(team_id: int) -> tuple[str, str]:
         "PRODID:-//Parquet//Calendrier NBA//FR",
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
-        f"X-WR-CALNAME:{_ics_escape(meta_team['fullName'])} {sched['season']}",
+        f"X-WR-CALNAME:{_ics_escape(name)}",
         "X-WR-TIMEZONE:Europe/Paris",
+        "REFRESH-INTERVAL;VALUE=DURATION:PT6H",
+        "X-PUBLISHED-TTL:PT6H",
     ]
     for g in sched["games"]:
         home, away = g.get("home") or {}, g.get("away") or {}
-        if team_id not in (home.get("id"), away.get("id")):
+        if not wanted & {home.get("id"), away.get("id")}:
             continue
         away_name = (teams_meta.team(away.get("id")) or {}).get("fullName") or away.get("name") or "À déterminer"
         home_name = (teams_meta.team(home.get("id")) or {}).get("fullName") or home.get("name") or "À déterminer"
@@ -1957,7 +1969,7 @@ def team_calendar_ics(team_id: int) -> tuple[str, str]:
         details = [f"{away_name} à {home_name}"]
         if g.get("tv"):
             details.append("Diffusion aux États-Unis : " + ", ".join(g["tv"]))
-        details.append("Suivre le match dans Parquet : http://localhost:8765/#/match/" + g["id"])
+        details.append(f"Suivre le match dans Parquet : {base_url}/#/match/" + g["id"])
         start = _parse_utc(g.get("start") or "")
         lines += ["BEGIN:VEVENT", f"UID:{g['id']}@parquet-nba", f"DTSTAMP:{now}"]
         if start:
@@ -1981,8 +1993,7 @@ def team_calendar_ics(team_id: int) -> tuple[str, str]:
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     folded = [part for line in lines for part in _ics_fold(line)]
-    filename = f"parquet-{meta_team['tri'].lower()}-{sched['season']}.ics"
-    return "\r\n".join(folded) + "\r\n", filename
+    return "\r\n".join(folded) + "\r\n"
 
 
 # ---------------------------------------------------------------------------

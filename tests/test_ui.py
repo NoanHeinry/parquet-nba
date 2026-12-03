@@ -86,6 +86,16 @@ class InterfaceTests(unittest.TestCase):
         self.context.close()
         self.assertEqual(self.errors, [], "erreurs JavaScript dans la page")
 
+    def get_json(self, path):
+        with urllib.request.urlopen(self.base.rstrip("/") + path) as r:
+            return json.load(r)["data"]
+
+    def fav_key(self):
+        import re as _re
+
+        src = (Path(__file__).resolve().parent.parent / "web" / "js" / "components.js").read_text(encoding="utf-8")
+        return _re.search(r'const FAV_KEY = "([^"]+)"', src).group(1)
+
     def open(self, hash_: str):
         self.page.goto(self.base + hash_)
         self.page.wait_for_load_state("networkidle")
@@ -357,6 +367,30 @@ class InterfaceTests(unittest.TestCase):
             self.page.locator(".dg-player").first.click()
         self.page.wait_for_selector(".dg-grade")
         self.assertEqual(self.page.locator(".dg-line").count(), 5)
+        self.assertEqual(self.errors, [])
+
+    def test_race_projection_and_my_team_goal(self):
+        """Course aux playoffs en cours de saison : chances simulées et objectif de l'équipe favorite."""
+        def patch(route):
+            body = route.fetch().json()
+            d = body["data"]
+            d["fallback"], d["projection"], d["runs"] = False, True, 2000
+            for i, r in enumerate(d["conferences"]["East"]):
+                r["left"] = 30
+                r["proj"] = {"p6": max(0.0, 1 - i * 0.12), "p10": max(0.0, 1 - i * 0.07), "expW": 40 - i, "need6": 47, "need10": 41,
+                             "need6More": 47 - r["w"] if 47 - r["w"] > 0 else 0, "need10More": max(0, 41 - r["w"])}
+            route.fulfill(json=body)
+
+        self.page.route("**/api/race", patch)
+        fav = next(r for r in self.get_json("/api/race")["conferences"]["East"] if r["rank"] == 8)
+        self.page.goto(self.base)
+        self.page.evaluate(f"localStorage.setItem('{self.fav_key()}', JSON.stringify([{fav['teamId']}]))")
+        self.open("#/classement/course")
+        self.page.wait_for_selector(".rm-card")
+        text = self.page.inner_text(".rm-card")
+        self.assertIn("de chances de finir dans le top 6", text)
+        self.assertIn("Pour le top 6", text)
+        self.assertGreater(self.page.locator(".rr-proj").count(), 10)
         self.assertEqual(self.errors, [])
 
     def test_game_page_tabs_and_flow_chart(self):
@@ -1233,6 +1267,23 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn("text/calendar", response.headers["content-type"])
         self.assertTrue(response.text().startswith("BEGIN:VCALENDAR"))
+
+    def test_team_agenda_subscription_sheet(self):
+        """Agenda : abonnement aux matchs de toutes les équipes favorites, plus celle de la page."""
+        self.page.goto(self.base)
+        self.page.evaluate(f"localStorage.setItem('{self.fav_key()}', JSON.stringify([1610612747]))")
+        self.open("#/equipe/1610612738")
+        self.page.click('[role="tab"][data-tab="schedule"]')
+        self.page.get_by_role("button", name="M'abonner (mes équipes favorites)").click()
+        self.page.wait_for_selector(".gm-sheet .ag-actions")
+        self.assertIn("Lakers", self.page.inner_text(".gm-sheet"))
+        self.assertIn("Celtics", self.page.inner_text(".gm-sheet"))
+        google = self.page.get_by_role("link", name="Google Agenda (Android)").get_attribute("href")
+        self.assertIn("cid=webcal%3A%2F%2F", google)
+        webcal = self.page.get_by_role("link", name="Agenda de l'iPhone ou du Mac").get_attribute("href")
+        response = self.page.request.get(webcal.replace("webcal:", "http:"))
+        self.assertEqual(response.status, 200)
+        self.assertIn("BEGIN:VCALENDAR", response.text())
 
     def test_team_month_calendar(self):
         self.open("#/equipe/1610612738")

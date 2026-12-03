@@ -9,7 +9,7 @@ import { team, teamColor } from "../teams.js";
 
 // Ce qui compte pour chaque trophée, en clair (mêmes poids que parquet/season.py).
 const HOW = {
-  mvp: "Impact global sur le jeu (PIE) 30 %, points 25 %, bilan de l'équipe 25 %, rebonds et passes 10 %, adresse réelle 10 %. Au moins 70 % des matchs joués et 28 minutes par match.",
+  mvp: "Impact global sur le jeu (PIE) 30 %, points 25 %, bilan de l'équipe 25 %, rebonds et passes 10 %, adresse réelle 10 %. Au moins 28 minutes par match.",
   roy: "Points 40 %, impact global 20 %, rebonds 15 %, passes 15 %, minutes 10 %, parmi les joueurs dans leur première saison NBA.",
   dpoy: "Points encaissés par l'équipe quand il est sur le terrain 40 %, interceptions et contres 35 %, rebonds défensifs 25 %. Au moins 26 minutes par match.",
   smoy: "Statistiques en sortie de banc uniquement : points 55 %, rebonds et passes 20 %, impact global 15 %, adresse 10 %. Il doit être sorti du banc plus souvent qu'il n'a commencé.",
@@ -55,6 +55,19 @@ function statLine(key, p) {
   );
 }
 
+// Règle des 65 matchs (MVP, défenseur de l'année, meilleure progression) : où en est le joueur.
+const RULE = "Règle de la NBA depuis 2023 : pour le MVP, le défenseur de l'année et la meilleure progression, il faut 65 matchs joués d'au moins 20 minutes (2 matchs entre 15 et 20 minutes peuvent compter). Les joueurs qui ne peuvent plus y arriver sont écartés.";
+
+function ruleChip(r) {
+  if (!r) return null;
+  if (r.status === "ok") return h("small", { class: "aw-rule is-ok", title: RULE }, `✓ ${r.counted} matchs comptés : éligible`);
+  return h(
+    "small",
+    { class: `aw-rule${r.canMiss <= 3 ? " is-tight" : ""}`, title: RULE },
+    `${r.counted}/65 matchs comptés · encore ${r.left} à jouer, il peut en manquer ${r.canMiss}`
+  );
+}
+
 function candidate(key, p, i) {
   const t = team(p.teamId);
   return h(
@@ -67,7 +80,8 @@ function candidate(key, p, i) {
       { class: "aw-who" },
       h("b", null, p.name),
       h("small", null, teamLogo(p.teamId, 18), t?.fullName || p.tri),
-      statLine(key, p)
+      statLine(key, p),
+      ruleChip(p.rule)
     ),
     h("span", { class: "aw-share", title: "Indice Parquet, en pourcentage de celui du favori" }, h("i", { "aria-hidden": "true" }), h("small", { class: "num" }, `${Math.round(p.share)}`))
   );
@@ -86,7 +100,7 @@ function awardBlock(a) {
     a.players.length
       ? h("div", { class: "aw-list" }, a.players.map((p, i) => candidate(a.key, p, i)))
       : h("p", { class: "note" }, "Pas encore assez de matchs joués pour ce trophée."),
-    h("p", { class: "aw-how" }, HOW[a.key] || "")
+    h("p", { class: "aw-how" }, HOW[a.key] || "", a.rule65 && ["mvp", "dpoy", "mip"].includes(a.key) ? ` ${RULE}` : "")
   );
 }
 
@@ -125,7 +139,7 @@ export async function render(ctx) {
       data.fallback ? h("p", { class: "note" }, `La saison ${data.requested} n'a pas encore commencé : voici le classement de fin de saison ${data.season}.`) : null,
     ].filter(Boolean),
     nav,
-    ...data.awards.map(awardBlock),
+    ...data.awards.map((a) => awardBlock({ ...a, rule65: data.rule65 })),
     h(
       "p",
       { class: "note aw-disclaimer" },

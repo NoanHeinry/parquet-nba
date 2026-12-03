@@ -77,6 +77,7 @@ Toutes les réponses de l'API ont la forme `{"data": …, "meta": {"fetchedAt": 
 | `GET /api/h2h/{a}/{b}` | Face-à-face : bilans, séries de playoffs, derniers matchs, prochains rendez-vous | `leaguegamefinder`, calendrier |
 | `GET /api/pronos?date=` · `GET /api/pronos/bilan` · `POST /api/pronos` | Pronostics : matchs du jour avec le pronostic de chacun, bilan de la saison ; enregistrement refusé après le coup d'envoi | `data/pronos.json` |
 | `GET /api/jeux/grille` · `/api/jeux/parcours` · `/api/jeux/draft` (`?graine=`) | Jeux : grille, parcours mystère, draft, tirés d'une graine (la date de Paris par défaut). Réponse `{ready: false, done, total}` tant que les 30 listes `franchiseplayers` ne sont pas prêtes | cache (`games:*`) |
+| `GET /api/agenda/lien?equipes=` · `GET /agenda/<jeton>/<équipes>.ics` | Abonnement à l'agenda des équipes favorites (webcal, Google Agenda). L'adresse `/agenda/…` passe sans le code d'accès : un jeton HMAC (secret `agendaSecret` de `data/settings.json`) lié à la liste des équipes la protège | `data/settings.json` |
 | `POST /api/video/bloquee` | Le lecteur YouTube du navigateur a refusé une vidéo (bloquée dans le pays) : Parquet ne la propose plus et, avec une clé, cherche le résumé d'un diffuseur français | cache (`yt:blocked`) |
 | `GET /api/settings` · `POST /api/settings/youtube` | État de la clé YouTube (jamais la clé elle-même) ; enregistrement après vérification | `data/settings.json` |
 | `GET /api/status` | Version, saison, journée NBA, mode démo | Parquet |

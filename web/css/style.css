@@ -16588,3 +16588,65 @@ a.rs-row:hover .rs-who b {
 .hl-end .gr-actions {
   justify-content: center;
 }
+
+/* 6.6 Trophées : règle des 65 matchs */
+.aw-rule {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--accent-soft);
+  color: var(--text-2);
+}
+
+.aw-rule.is-ok {
+  background: color-mix(in srgb, var(--win) 16%, transparent);
+}
+
+.aw-rule.is-tight {
+  background: color-mix(in srgb, var(--loss) 16%, transparent);
+}
+
+/* 6.7 Course aux playoffs : projection */
+.rr-proj {
+  color: var(--accent) !important;
+  font-weight: 600;
+}
+
+.race-mine {
+  margin-bottom: 18px;
+}
+
+.rm-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 16px;
+  border-left: 4px solid var(--team);
+  background: var(--surface);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.rm-card + .rm-card {
+  margin-top: 8px;
+}
+
+.rm-card p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
+.rm-p {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* 6.8 Agenda des équipes favorites */
+.ag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -7,6 +7,7 @@ officielles, avec des règles simples et expliquées dans l'interface.
 
 from __future__ import annotations
 
+import random
 from collections import Counter, defaultdict
 from statistics import mean, pstdev
 from typing import Any
@@ -93,11 +94,76 @@ def _all_pct(rows: list[dict]) -> dict[int, float]:
     return {r["teamId"]: r.get("pct") or 0.0 for r in rows}
 
 
+# ---------------------------------------------------------------------------
+# Projection : la fin de saison simulée des milliers de fois
+# ---------------------------------------------------------------------------
+
+HOME_EDGE = 0.03  # avantage du terrain, en probabilité de victoire (environ 2,5 points)
+RUNS = 2000
+
+
+def win_prob(p_home: float, p_away: float) -> float:
+    """Chance de victoire de l'équipe à domicile (méthode « log5 » de Bill James, plus l'avantage du terrain)."""
+    a = min(0.97, max(0.03, p_home))
+    b = min(0.97, max(0.03, p_away))
+    p = (a - a * b) / (a + b - 2 * a * b)
+    return min(0.98, max(0.02, p + HOME_EDGE))
+
+
+def _pct90(values: list[int]) -> int | None:
+    if not values:
+        return None
+    values = sorted(values)
+    return values[min(len(values) - 1, int(0.9 * len(values)))]
+
+
+def project(rows: list[dict], games: list[tuple[int, int]], runs: int = RUNS, seed: int = 0) -> dict[int, dict]:
+    """Simule les matchs restants (domicile, extérieur) `runs` fois. Pour chaque équipe : chances de
+    finir dans les 6 et les 10 premiers de sa conférence, victoires attendues, et le total de
+    victoires qui aurait suffi 9 fois sur 10 (une de plus que la 6e, ou la 10e, des autres équipes)."""
+    r = random.Random(seed)
+    # Niveau d'une équipe : son pourcentage, ramené vers 50 % en début de saison (peu de matchs).
+    strength = {t["teamId"]: (t["w"] + 10 * 0.5) / (t["w"] + t["l"] + 10) for t in rows}
+    by_conf: dict[str, list[int]] = defaultdict(list)
+    for t in rows:
+        by_conf[t["conf"]].append(t["teamId"])
+    base = {t["teamId"]: t["w"] for t in rows}
+    probs = [(h, a, win_prob(strength[h], strength[a])) for h, a in games if h in base and a in base]
+    top6, top10, wins_sum = Counter(), Counter(), Counter()
+    bar6: dict[int, list[int]] = defaultdict(list)
+    bar10: dict[int, list[int]] = defaultdict(list)
+    for _ in range(runs):
+        wins = dict(base)
+        for h, a, p in probs:
+            wins[h if r.random() < p else a] += 1
+        for teams in by_conf.values():
+            # Égalités départagées au hasard (les vrais critères ne sont pas simulés).
+            order = sorted(teams, key=lambda t: (-wins[t], r.random()))
+            totals = [wins[t] for t in order]
+            for i, t in enumerate(order):
+                wins_sum[t] += wins[t]
+                if i < PLAYOFF_SEEDS:
+                    top6[t] += 1
+                if i < PLAYIN_SEEDS:
+                    top10[t] += 1
+                # 6e (et 10e) meilleur total parmi les AUTRES équipes de la conférence.
+                if len(totals) > PLAYOFF_SEEDS:
+                    bar6[t].append(totals[PLAYOFF_SEEDS if i < PLAYOFF_SEEDS else PLAYOFF_SEEDS - 1] + 1)
+                if len(totals) > PLAYIN_SEEDS:
+                    bar10[t].append(totals[PLAYIN_SEEDS if i < PLAYIN_SEEDS else PLAYIN_SEEDS - 1] + 1)
+    return {
+        t: {"p6": round(top6[t] / runs, 3), "p10": round(top10[t] / runs, 3), "expW": round(wins_sum[t] / runs, 1),
+            "need6": _pct90(bar6[t]), "need10": _pct90(bar10[t])}
+        for t in base
+    }
+
+
 def playoff_race() -> tuple[dict, dict]:
     st, meta = nba.standings()
     rows = st["rows"]
     remaining: dict[int, list[int]] = defaultdict(list)
     home_left: Counter = Counter()
+    games_left: list[tuple[int, int]] = []
     sched_ok = False
     if not st["fallback"]:
         sched = nba._schedule_or_none()
@@ -113,6 +179,7 @@ def playoff_race() -> tuple[dict, dict]:
                 remaining[home].append(away)
                 remaining[away].append(home)
                 home_left[home] += 1
+                games_left.append((home, away))
     pct_all = _all_pct(rows)
     confs = {}
     for conf in ("East", "West"):
@@ -126,6 +193,18 @@ def playoff_race() -> tuple[dict, dict]:
     ranked = sorted((r for c in confs.values() for r in c if r["sos"] is not None), key=lambda r: -r["sos"])
     for i, r in enumerate(ranked, 1):
         r["sosRank"] = i
+    # Projection (seulement si le calendrier restant est connu et qu'il reste des matchs).
+    if games_left:
+        state = ",".join(f"{r['teamId']}:{r['w']}-{r['l']}" for r in sorted(rows, key=lambda r: r["teamId"]))
+        proj, _ = nba._cache().get(f"race:proj:{len(games_left)}:{hash(state)}", 6 * 3600,
+                                   lambda: {str(k): v for k, v in project(rows, games_left, seed=len(games_left)).items()}, persist=False)
+        proj = {int(k): v for k, v in proj.items()}
+        for c in confs.values():
+            for r in c:
+                p = proj.get(r["teamId"])
+                if p:
+                    r["proj"] = {**p, "need6More": None if p["need6"] is None else max(0, p["need6"] - r["w"]),
+                                 "need10More": None if p["need10"] is None else max(0, p["need10"] - r["w"])}
     left_total = sum(r["left"] for c in confs.values() for r in c) // 2
     return {
         "season": st["season"],
@@ -134,6 +213,8 @@ def playoff_race() -> tuple[dict, dict]:
         "total": GAMES,
         "gamesLeft": left_total,
         "schedule": sched_ok,
+        "projection": bool(games_left),
+        "runs": RUNS if games_left else 0,
         "conferences": confs,
     }, meta
 
@@ -241,12 +322,58 @@ AWARDS = [
 ]
 
 
-def build_awards(base: dict[int, dict], adv: dict[int, dict], bench: dict[int, dict], prev: dict[int, dict], team_pct: dict[int, float], rookies: set[int]) -> dict:
-    """Classements maison des favoris. Les candidats doivent avoir assez joué : 70 % des matchs
-    joués par les plus assidus (65 matchs sur 82 en fin de saison pour la NBA)."""
+# Règle des 65 matchs (convention collective de 2023) : pour le MVP, le défenseur de l'année, la
+# meilleure progression et les équipes All-NBA, il faut 65 matchs « comptés » : 20 minutes ou plus,
+# et au plus 2 matchs entre 15 et 20 minutes. Le rookie et le sixième homme n'y sont pas soumis.
+RULE_GAMES = 65
+RULE_AWARDS = {"mvp", "dpoy", "mip"}
+
+
+def counted_games(log_rows: list[dict]) -> dict[int, dict]:
+    """Matchs comptés pour la règle des 65 matchs, par joueur, d'après le journal des matchs."""
+    out: dict[int, dict] = {}
+    for r in log_rows:
+        pid = nba._int(r.get("PLAYER_ID"), None)
+        if not pid:
+            continue
+        c = out.setdefault(pid, {"q20": 0, "q15": 0})
+        minutes = _num(r.get("MIN")) or 0
+        if minutes >= 20:
+            c["q20"] += 1
+        elif minutes >= 15:
+            c["q15"] += 1
+    for c in out.values():
+        c["counted"] = c["q20"] + min(2, c["q15"])
+    return out
+
+
+def eligibility(counted: int, team_left: int) -> dict:
+    """Où en est un joueur avec la règle des 65 matchs."""
+    need = max(0, RULE_GAMES - counted)
+    if need == 0:
+        status = "ok"
+    elif need > team_left:
+        status = "out"
+    else:
+        status = "possible"
+    return {"counted": counted, "need": need, "left": team_left, "canMiss": max(0, team_left - need) if status == "possible" else None, "status": status}
+
+
+def build_awards(base: dict[int, dict], adv: dict[int, dict], bench: dict[int, dict], prev: dict[int, dict], team_pct: dict[int, float], rookies: set[int],
+                 counts: dict[int, dict] | None = None, team_left: dict[int, int] | None = None) -> dict:
+    """Classements maison des favoris. Avec le journal des matchs, la vraie règle des 65 matchs
+    écarte ceux qui ne peuvent plus l'atteindre ; sinon, il faut 70 % des matchs des plus assidus."""
     max_gp = max((nba._int(b.get("GP")) or 0 for b in base.values()), default=0)
     regular = max(1, round(max_gp * 0.7))
     rows = {pid: _row(pid, b) for pid, b in base.items()}
+    if counts is not None:
+        for pid, r in rows.items():
+            c = (counts.get(pid) or {}).get("counted", 0)
+            r["rule"] = eligibility(c, (team_left or {}).get(r["teamId"], max(0, GAMES - max_gp)))
+
+    def enough(r):
+        # Règle des 65 matchs encore atteignable, et au moins la moitié des matchs (classement stable).
+        return (r["rule"]["status"] != "out" and r["gp"] >= max(1, round(max_gp * 0.5))) if "rule" in r else r["gp"] >= regular
     for pid, r in rows.items():
         a = adv.get(pid) or {}
         r["pie"] = _num(a.get("PIE"))
@@ -264,7 +391,7 @@ def build_awards(base: dict[int, dict], adv: dict[int, dict], bench: dict[int, d
 
     out: dict[str, list[dict]] = {}
     out["mvp"] = _rank(
-        pick(lambda r: r["gp"] >= regular and (r["min"] or 0) >= 28),
+        pick(lambda r: enough(r) and (r["min"] or 0) >= 28),
         {"pie": 0.3, "pts": 0.25, "rebAst": 0.1, "ts": 0.1, "teamPct": 0.25} if adv else {"pts": 0.45, "rebAst": 0.25, "teamPct": 0.3},
     )
     out["roy"] = _rank(
@@ -272,7 +399,7 @@ def build_awards(base: dict[int, dict], adv: dict[int, dict], bench: dict[int, d
         {"pts": 0.4, "reb": 0.15, "ast": 0.15, "pie": 0.2, "min": 0.1} if adv else {"pts": 0.5, "reb": 0.2, "ast": 0.2, "min": 0.1},
     )
     out["dpoy"] = _rank(
-        pick(lambda r: r["gp"] >= regular and (r["min"] or 0) >= 26),
+        pick(lambda r: enough(r) and (r["min"] or 0) >= 26),
         {"negDef": 0.4, "stocks": 0.35, "defReb": 0.25} if adv else {"stocks": 0.6, "defReb": 0.4},
     )
     smoy = []
@@ -289,7 +416,7 @@ def build_awards(base: dict[int, dict], adv: dict[int, dict], bench: dict[int, d
     mip = []
     for pid, r in rows.items():
         p = prev.get(pid)
-        if not p or r["gp"] < regular or (nba._int(p.get("GP")) or 0) < 25 or pid in rookies:
+        if not p or not enough(r) or (nba._int(p.get("GP")) or 0) < 25 or pid in rookies:
             continue
         c = dict(r)
         c["prevPts"] = _num(p.get("PTS"))
@@ -330,7 +457,24 @@ def awards_race(season: str | None = None) -> tuple[dict, dict]:
     if idx:
         pos = {k: i for i, k in enumerate(idx["fields"])}
         rookies = {row[pos["id"]] for row in idx["rows"] if row[pos["from"]] == start}
-    awards = build_awards(base, adv, bench, prev, team_pct, rookies)
+    # Règle des 65 matchs : matchs comptés d'après le journal de la saison, matchs restants d'après le classement.
+    counts, team_left = None, {}
+    if st:
+        team_left = {r["teamId"]: max(0, GAMES - r["w"] - r["l"]) for r in st["rows"]}
+
+    def season_log():
+        from . import history
+
+        rows, label, _ = history._season_game_log()
+        return rows if label == shown else None
+
+    log = _safe(season_log, None)
+    if log:
+        counts = counted_games(log)
+    awards = build_awards(base, adv, bench, prev, team_pct, rookies, counts, team_left)
+    for key in ("roy", "smoy"):
+        for p in awards.get(key, []):
+            p.pop("rule", None)  # trophées non soumis à la règle
     max_gp = max((nba._int(b.get("GP")) or 0 for b in base.values()), default=0)
     return {
         "season": shown,
@@ -338,5 +482,6 @@ def awards_race(season: str | None = None) -> tuple[dict, dict]:
         "fallback": fallback,
         "gamesPlayed": max_gp,
         "advanced": bool(adv),
+        "rule65": counts is not None,
         "awards": [{"key": k, "label": label, "sub": sub, "players": awards.get(k, [])} for k, label, sub in AWARDS],
     }, meta

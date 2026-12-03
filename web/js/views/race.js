@@ -4,7 +4,7 @@
 import { api } from "../api.js";
 import { h } from "../dom.js";
 import * as f from "../format.js";
-import { errorState, loading, segmented, staleBanner, teamLogo } from "../components.js";
+import { errorState, favorites, loading, segmented, staleBanner, teamLogo } from "../components.js";
 import { poster } from "../poster.js";
 import { team, teamColor } from "../teams.js";
 import { iconTrophy } from "../icons.js";
@@ -32,6 +32,59 @@ function detail(r) {
   else if (r.elim6 !== null && r.elim6 !== undefined && r.status === "race" && r.rank > 6) out.push(`Top 6 hors de portée dans ${r.elim6}`);
   if (r.status === "out") out.push("Ne peut plus accrocher le play-in");
   return out;
+}
+
+// Projection (fin de saison simulée) : chances et objectif.
+const chance = (p) => (p >= 0.995 ? "> 99 %" : p > 0 && p < 0.005 ? "< 1 %" : `${Math.round(p * 100)} %`);
+
+function projLine(r) {
+  const p = r.proj;
+  if (!p || !r.left) return null;
+  return h(
+    "small",
+    { class: "rr-proj", title: "Fin de saison simulée 2 000 fois d'après le niveau actuel des équipes" },
+    `Chances : top 6 ${chance(p.p6)}, top 10 ${chance(p.p10)} · projection ${Math.round(p.expW)} V`
+  );
+}
+
+// Ce qu'il faut à une équipe pour atteindre le top 6 (ou le play-in), en clair.
+function goalText(r) {
+  const p = r.proj;
+  if (!p || !r.left) return null;
+  const goal = (more, label) => {
+    if (more === null || more === undefined) return null;
+    if (more > r.left) return `Le ${label} semble hors de portée : même en gagnant tous ses matchs, ce ne serait sans doute pas assez.`;
+    const losses = r.left - more;
+    return `Pour le ${label} : environ ${more} victoire${more > 1 ? "s" : ""} sur ses ${r.left} derniers matchs (un bilan de ${more}-${losses} d'ici la fin), soit ${p[label === "top 6" ? "need6" : "need10"]} au total.`;
+  };
+  if (p.p6 >= 0.995) return "La place dans le top 6 est pratiquement acquise.";
+  const out = [goal(p.need6More, "top 6")];
+  if (p.p6 < 0.9) out.push(goal(p.need10More, "play-in (top 10)"));
+  return out.filter(Boolean).join(" ");
+}
+
+function favoritesBox(all) {
+  const favs = new Set(favorites());
+  const mine = all.filter((r) => favs.has(r.teamId) && r.proj && r.left);
+  if (!mine.length) return null;
+  return h(
+    "section",
+    { class: "race-mine", "aria-label": "Tes équipes" },
+    h("h2", { class: "section-title" }, mine.length > 1 ? "Tes équipes" : "Ton équipe"),
+    mine.map((r) =>
+      h(
+        "div",
+        { class: "rm-card", style: { "--team": teamColor(r.teamId) } },
+        teamLogo(r.teamId, 40),
+        h(
+          "div",
+          null,
+          h("b", null, `${team(r.teamId)?.fullName || r.name} · ${r.rank}e de sa conférence (${r.w}-${r.l})`),
+          h("p", null, h("span", { class: "rm-p" }, `${chance(r.proj.p6)} de chances de finir dans le top 6, ${chance(r.proj.p10)} dans le top 10.`), " ", goalText(r))
+        )
+      )
+    )
+  );
 }
 
 function sosText(r, total) {
@@ -72,7 +125,7 @@ function row(r, line, sosCount) {
       h("b", { class: "num" }, String(r.left)),
       h("small", null, r.left ? `${r.left > 1 ? "matchs" : "match"} à jouer${r.homeLeft !== null && r.homeLeft !== undefined ? `, ${r.homeLeft} à dom.` : ""}` : "saison finie")
     ),
-    h("div", { class: "rr-status" }, h("span", { class: `rr-badge ${st.cls}`, title: st.title }, st.label), ...detail(r).map((d) => h("small", null, d))),
+    h("div", { class: "rr-status" }, h("span", { class: `rr-badge ${st.cls}`, title: st.title }, st.label), ...detail(r).map((d) => h("small", null, d)), projLine(r)),
     h(
       "div",
       { class: "rr-sos" },
@@ -152,7 +205,7 @@ export async function render(ctx) {
   };
   draw();
   body.replaceChildren(
-    ...[staleBanner(meta)].filter(Boolean),
+    ...[staleBanner(meta), favoritesBox(all)].filter(Boolean),
     h(
       "div",
       { class: "toolbar" },
@@ -182,7 +235,10 @@ export async function render(ctx) {
         h("li", null, "Qualifié : au plus 5 équipes peuvent encore égaler ou dépasser son nombre de victoires. Éliminé : au moins 10 équipes ont déjà plus de victoires qu'il ne peut en avoir au mieux. Les égalités comptent toujours contre l'équipe, car les règles de départage (confrontations directes, bilan en conférence…) ne sont pas prises en compte : la NBA peut annoncer une qualification un peu plus tôt."),
         h("li", null, "Nombre magique : le total de victoires de l'équipe et de défaites de son premier poursuivant qu'il lui faut encore pour être sûre de le devancer. Il baisse d'un point à chaque victoire de l'équipe et à chaque défaite du poursuivant."),
         h("li", null, "Barre : en plein, les victoires déjà acquises ; en clair, ce qui reste possible ; le petit trait, le rythme actuel de l'équipe sur 82 matchs ; les lignes verticales, le rythme des 6e et 10e de la conférence."),
-        h("li", null, "Calendrier : pourcentage de victoires moyen des adversaires qui restent à jouer, comparé à celui des 29 autres équipes.")
+        h("li", null, "Calendrier : pourcentage de victoires moyen des adversaires qui restent à jouer, comparé à celui des 29 autres équipes."),
+        data.projection
+          ? h("li", null, `Chances et objectifs : la fin de saison est simulée ${data.runs.toLocaleString("fr-FR")} fois, match par match. La chance de victoire vient du bilan des deux équipes (ramené vers 50 % en début de saison), avec un petit avantage à domicile. L'objectif est le nombre de victoires qui aurait suffi 9 fois sur 10.`)
+          : null
       )
     )
   );

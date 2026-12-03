@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -201,6 +202,20 @@ def api_games_mystery(q):
 @route(r"/api/jeux/draft")
 def api_games_draft(q):
     return _no_meta(games.draft(_seed(q)))
+
+
+def _team_list(value: str) -> list[int]:
+    ids = sorted({int(x) for x in (value or "").split(",") if x.strip().isdigit() and teams_meta.team(int(x))})
+    return ids[:30]
+
+
+@route(r"/api/agenda/lien")
+def api_agenda_link(q):
+    ids = _team_list(q.get("equipes", ""))
+    if not ids:
+        raise SourceError("Aucune équipe choisie", status=404, source="Parquet")
+    ids_text = "-".join(str(i) for i in ids)
+    return _no_meta({"path": f"/agenda/{settings.agenda_token(ids)}/{ids_text}.ics", "teams": ids})
 
 
 @route(r"/api/settings")
@@ -664,6 +679,9 @@ class Handler(BaseHTTPRequestHandler):
                 target = access.safe_next(parse_qs(parts.query).get("next", ["/"])[0])
                 self._send(401, access.login_page(target), "text/html; charset=utf-8")
             return
+        if path.startswith("/agenda/"):
+            self._agenda(path)  # lu par l'application d'agenda, sans le code d'accès : protégé par son jeton
+            return
         if not self._gate(path):
             return
         if path.startswith("/api/"):
@@ -672,6 +690,22 @@ class Handler(BaseHTTPRequestHandler):
             self._photo(path)
         else:
             self._static(path)
+
+    def _agenda(self, path: str) -> None:
+        """GET /agenda/<jeton>/<équipes>.ics : agenda des matchs auquel le téléphone s'abonne."""
+        m = re.fullmatch(r"/agenda/([0-9a-f]{20})/([\d-]{10,400})\.ics", path)
+        ids = _team_list(m.group(2).replace("-", ",")) if m else []
+        if not m or not ids or not hmac.compare_digest(m.group(1), settings.agenda_token(ids)):
+            self._send(404, b"Agenda introuvable", "text/plain; charset=utf-8")
+            return
+        names = ", ".join(teams_meta.team(i)["name"] for i in ids)
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "localhost:8765"
+        try:
+            body = nba.calendar_ics(ids, f"NBA · {names}", f"{self._public_scheme() or 'http'}://{host}")
+        except SourceError as exc:
+            self._send(502, f"Calendrier indisponible ({exc})".encode(), "text/plain; charset=utf-8")
+            return
+        self._send(200, body.encode("utf-8"), "text/calendar; charset=utf-8")
 
     def _api(self, path: str, query: dict) -> None:
         for pattern, fn in ROUTES:
