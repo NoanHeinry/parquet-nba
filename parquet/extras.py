@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -335,6 +336,7 @@ FEED_URL = f"https://www.youtube.com/feeds/videos.xml?channel_id={NBA_CHANNEL}"
 SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
 CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 OEMBED_URL = "https://www.youtube.com/oembed"
+VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 ATOM = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
 
@@ -383,18 +385,23 @@ def title_matches_night(title: str, day: str, kind: str) -> bool:
     return ("NIGHTLY RECAP" in t) if kind == "recap" else ("TOP 10 PLAYS" in t)
 
 
-def _search_api(key: str, q: str, after: datetime | None = None, before: datetime | None = None, n: int = 10) -> list[dict]:
-    params = {"part": "snippet", "channelId": NBA_CHANNEL, "q": q, "type": "video", "order": "date", "maxResults": n, "key": key}
+def _search_api(key: str, q: str, after: datetime | None = None, before: datetime | None = None, n: int = 10,
+                channel: str | None = NBA_CHANNEL, extra: dict | None = None) -> list[dict]:
+    params = {"part": "snippet", "q": q, "type": "video", "order": "date", "maxResults": n, "key": key}
+    if channel:
+        params["channelId"] = channel
     if after:
         params["publishedAfter"] = after.strftime("%Y-%m-%dT%H:%M:%SZ")
     if before:
         params["publishedBefore"] = before.strftime("%Y-%m-%dT%H:%M:%SZ")
+    params.update(extra or {})
     raw = net.youtube_json(SEARCH_URL, params)
     out = []
     for item in (raw or {}).get("items") or []:
         vid = ((item.get("id") or {}).get("videoId") or "").strip()
+        snip = item.get("snippet") or {}
         if YT_ID.match(vid):
-            out.append({"id": vid, "title": html.unescape((item.get("snippet") or {}).get("title") or "")})
+            out.append({"id": vid, "title": html.unescape(snip.get("title") or ""), "channel": html.unescape(snip.get("channelTitle") or "")})
     return out
 
 
@@ -404,6 +411,115 @@ def _embeddable(video_id: str) -> bool:
         return True
     except SourceError as exc:
         return exc.status not in (401, 403)
+
+
+# --- Vidéos bloquées dans le pays de l'utilisateur -----------------------------------------
+# La NBA bloque une partie de ses vidéos YouTube là où elle a vendu les droits TV (en France :
+# beIN SPORTS et Prime Video). Avec une clé, l'API dit pour chaque vidéo où elle est bloquée ;
+# sans clé, c'est le lecteur du navigateur qui le signale (voir /api/video/bloquee).
+
+def region() -> str:
+    """Pays où Parquet est regardé (FR par défaut, PARQUET_REGION pour un autre)."""
+    value = (os.environ.get("PARQUET_REGION") or "FR").strip().upper()
+    return value if re.fullmatch(r"[A-Z]{2}", value) else "FR"
+
+
+ISO_DURATION = re.compile(r"^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$")
+
+
+def duration_seconds(text: str) -> int | None:
+    m = ISO_DURATION.match(text or "")
+    if not m or not any(m.groups()):
+        return None
+    d, h, mi, sec = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + sec
+
+
+def blocked_in(content_details: dict | None, country: str) -> bool:
+    rr = (content_details or {}).get("regionRestriction") or {}
+    if country in (rr.get("blocked") or []):
+        return True
+    allowed = rr.get("allowed")
+    return isinstance(allowed, list) and country not in allowed
+
+
+def video_details(key: str, ids: list[str]) -> dict[str, dict]:
+    """Pays bloqués, intégration autorisée, durée et chaîne de quelques vidéos (1 unité de quota)."""
+    ids = [i for i in dict.fromkeys(ids) if YT_ID.match(i)][:50]
+    if not ids:
+        return {}
+    raw = net.youtube_json(VIDEOS_URL, {"part": "contentDetails,status,snippet", "id": ",".join(ids), "key": key})
+    out = {}
+    for item in (raw or {}).get("items") or []:
+        vid = item.get("id") or ""
+        cd, st, sn = item.get("contentDetails") or {}, item.get("status") or {}, item.get("snippet") or {}
+        out[vid] = {
+            "blocked": blocked_in(cd, region()),
+            "embeddable": st.get("embeddable") is not False,
+            "seconds": duration_seconds(cd.get("duration") or ""),
+            "live": (sn.get("liveBroadcastContent") or "none") != "none",
+            "channel": html.unescape(sn.get("channelTitle") or ""),
+        }
+    return out
+
+
+def reported_blocked() -> set[str]:
+    entry = nba._cache().peek("yt:blocked")
+    return set((entry[1] if entry else None) or [])
+
+
+def report_blocked(video_id: str) -> bool:
+    """Le lecteur du navigateur a refusé la vidéo (bloquée dans le pays, ou plus disponible)."""
+    if not YT_ID.match(video_id or ""):
+        return False
+    entry = nba._cache().peek("yt:blocked")
+    ids = [i for i in ((entry[1] if entry else None) or []) if i != video_id]
+    nba._cache().put("yt:blocked", (ids + [video_id])[-500:])
+    return True
+
+
+# Chaînes officielles qui publient des résumés de la NBA en français (diffuseurs et médias).
+FR_CHANNELS = re.compile(r"\b(BEIN|PRIME VIDEO|NBA|BASKET USA|TRASHTALK)\b")
+FR_HIGHLIGHT_WORDS = ("RESUME", "HIGHLIGHTS", "TEMPS FORTS", "FAITS MARQUANTS", "MEILLEURS MOMENTS", "EXTRAITS")
+FR_JUNK = re.compile(r"\b(2K\d*|SIMULATION|PRONOSTICS?|PREDICTIONS?|REACTIONS?|PODCAST|LIVE|DIRECT|STREAM|PREVIEW|AVANT MATCH|PLAY BY PLAY)\b")
+TEAM_ALIASES = {"76ers": ("SIXERS",), "Trail Blazers": ("BLAZERS",), "Timberwolves": ("WOLVES",), "Cavaliers": ("CAVS",), "Mavericks": ("MAVS",)}
+
+
+def _team_words(t: dict) -> tuple[str, ...]:
+    return (_upper(t["name"]), *TEAM_ALIASES.get(t["name"], ()))
+
+
+def title_matches_fr(title: str, away: dict, home: dict) -> bool:
+    """Titre d'un résumé qui nomme les deux équipes (« Spurs - Lakers : le résumé »), hors jeux vidéo et directs."""
+    t = f" {_upper(html.unescape(title))} "
+    if FR_JUNK.search(t):
+        return False
+    return all(any(re.search(rf"\b{re.escape(w)}\b", t) for w in _team_words(x)) for x in (away, home))
+
+
+def french_alternative(key: str, away: dict, home: dict, start: datetime | None) -> dict | None:
+    """Résumé du match publié par un diffuseur français, visible dans le pays de l'utilisateur."""
+    hits = _search_api(
+        key, f"{away['name']} {home['name']} résumé NBA",
+        start - timedelta(hours=1) if start else None, start + timedelta(days=4) if start else None, n=15,
+        channel=None, extra={"order": "relevance", "regionCode": region(), "relevanceLanguage": "fr"},
+    )
+    hits = [v for v in hits if title_matches_fr(v["title"], away, home) and FR_CHANNELS.search(_upper(v["channel"]))]
+    if not hits:
+        return None
+    details = video_details(key, [v["id"] for v in hits])
+
+    def ok(v: dict) -> bool:
+        d = details.get(v["id"])
+        return bool(d) and not d["blocked"] and not d["live"] and 60 <= (d["seconds"] or 0) <= 25 * 60
+
+    good = [v for v in hits if ok(v)]
+    if not good:
+        return None
+    # Un titre qui dit « résumé » ou « highlights » d'abord, puis une vidéo lisible dans Parquet.
+    good.sort(key=lambda v: (not any(w in _upper(v["title"]) for w in FR_HIGHLIGHT_WORDS), not details[v["id"]]["embeddable"]))
+    best = good[0]
+    return {"videoId": best["id"], "title": best["title"], "channel": best["channel"], "embeddable": details[best["id"]]["embeddable"]}
 
 
 def verify_key(key: str) -> str:
@@ -435,28 +551,64 @@ def game_video(game_id: str) -> tuple[dict, dict]:
     names = (away["name"] if away else "", home["name"] if home else "")
     search_q = f"{names[0]} at {names[1]} full game highlights {us_date_label(day)}".strip()
     base = {
-        "found": False, "configured": bool(key), "status": g.get("status"),
+        "found": False, "configured": bool(key), "status": g.get("status"), "region": region(),
         "searchUrl": f"https://www.youtube.com/results?search_query={quote_plus(search_q)}",
+        "frSearchUrl": f"https://www.youtube.com/results?search_query={quote_plus(f'résumé {names[0]} {names[1]} NBA'.strip())}",
     }
     if g.get("status") != 3 or not away or not home:
         return {**base, "reason": "pending"}, {"fetchedAt": datetime.now(timezone.utc).timestamp(), "stale": False}
+    start = _parse_start(g.get("start") or "") or (datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc) if day else None)
 
     def fetch() -> dict:
         found = next((v for v in _feed_safe() if title_matches_game(v["title"], names[0], names[1], day)), None)
         via = "feed"
         if not found and key:
-            start = _parse_start(g.get("start") or "") or (datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc) if day else None)
             hits = _search_api(key, f"{names[0]} at {names[1]} full game highlights", start, start + timedelta(days=5) if start else None)
             found = next((v for v in hits if title_matches_game(v["title"], names[0], names[1], day)), None)
             via = "api"
         if not found:
             return {"found": False}
-        return {"found": True, "videoId": found["id"], "title": found["title"], "via": via, "embeddable": _embeddable(found["id"])}
+        out = {"found": True, "videoId": found["id"], "title": found["title"], "via": via}
+        details = None
+        if key:
+            try:
+                details = video_details(key, [found["id"]]).get(found["id"])
+            except SourceError:
+                details = None
+        if details:
+            out.update(embeddable=details["embeddable"], blocked=details["blocked"], checked=True)
+        else:
+            out.update(embeddable=_embeddable(found["id"]), blocked=False, checked=False)
+        return out
 
-    data, meta = nba._cache().get(f"yt:game:{game_id}:{'k' if key else '-'}", lambda d: 60 * 24 * 3600 if d.get("found") else 20 * 60, fetch)
+    cache_key = f"yt:game2:{game_id}:{'k' if key else '-'}"
+    data, meta = nba._cache().get(cache_key, lambda d: 60 * 24 * 3600 if d.get("found") else 20 * 60, fetch)
     out = {**base, **data}
-    if data.get("found"):
-        out["url"] = f"https://www.youtube.com/watch?v={data['videoId']}"
+    if not data.get("found"):
+        return out, meta
+    out["url"] = f"https://www.youtube.com/watch?v={data['videoId']}"
+    if not (data.get("blocked") or data["videoId"] in reported_blocked()):
+        return out, meta
+    out["blocked"] = True
+    out["official"] = {"videoId": data["videoId"], "title": data["title"], "url": out["url"]}
+    if not key:
+        return out, meta
+
+    # Résumé de la NBA bloqué ici : on cherche celui d'un diffuseur français.
+    recent = start is None or datetime.now(timezone.utc) - start < timedelta(days=4)
+    try:
+        alt, _ = nba._cache().get(
+            f"yt:alt:{game_id}:{region()}",
+            lambda d: 60 * 24 * 3600 if d.get("videoId") else (6 * 3600 if recent else 30 * 24 * 3600),
+            lambda: french_alternative(key, away, home, start) or {},
+        )
+    except SourceError:
+        alt = {}
+    if alt.get("videoId"):
+        out.update(
+            videoId=alt["videoId"], title=alt["title"], channel=alt["channel"], embeddable=alt["embeddable"],
+            alternative=True, url=f"https://www.youtube.com/watch?v={alt['videoId']}",
+        )
     return out, meta
 
 
@@ -481,14 +633,39 @@ def night_videos(day: str) -> tuple[dict, dict]:
                 hits = []
             for kind in picks:
                 picks[kind] = picks[kind] or next((v for v in hits if title_matches_night(v["title"], day, kind)), None)
+        details: dict = {}
+        if key and any(picks.values()):
+            try:
+                details = video_details(key, [v["id"] for v in picks.values() if v])
+            except SourceError:
+                details = {}
         videos = []
         for kind, label in (("recap", "Le résumé de la nuit"), ("top10", "Le top 10 de la nuit")):
             v = picks[kind]
             if v:
-                videos.append({"kind": kind, "label": label, "videoId": v["id"], "title": v["title"], "url": f"https://www.youtube.com/watch?v={v['id']}"})
+                d = details.get(v["id"]) or {}
+                videos.append({
+                    "kind": kind, "label": label, "videoId": v["id"], "title": v["title"], "url": f"https://www.youtube.com/watch?v={v['id']}",
+                    "blocked": bool(d.get("blocked")), "embeddable": d.get("embeddable", True),
+                })
         return {"videos": videos}
 
-    return nba._cache().get(f"yt:night:{day}:{'k' if key else '-'}", lambda d: 12 * 3600 if len(d.get("videos") or []) == 2 else 20 * 60, fetch, persist=False)
+    data, meta = nba._cache().get(f"yt:night:{day}:{'k' if key else '-'}", lambda d: 12 * 3600 if len(d.get("videos") or []) == 2 else 20 * 60, fetch, persist=False)
+    reported = reported_blocked()
+    frq = quote_plus(f"NBA résumé de la nuit {fr_date_label(day)}".strip())
+    videos = [{**v, "blocked": v.get("blocked") or v["videoId"] in reported} for v in data.get("videos") or []]
+    return {**data, "videos": videos, "region": region(), "frSearchUrl": f"https://www.youtube.com/results?search_query={frq}"}, meta
+
+
+MONTHS_FR = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+
+
+def fr_date_label(day: str) -> str:
+    try:
+        d = datetime.strptime(day, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return ""
+    return f"{d.day} {MONTHS_FR[d.month - 1]}"
 
 
 # ---------------------------------------------------------------------------

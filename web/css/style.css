@@ -15578,3 +15578,84 @@ a.rs-row:hover .rs-who b {
     padding: 4px 0;
   }
 }
+
+/* 5.3 Vidéo bloquée dans le pays (droits TV) : vignette éteinte, explication et autre piste. */
+.yt-blocked {
+  position: relative;
+  display: grid;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+}
+
+.yt-blocked > img,
+.yt-blocked-body {
+  grid-area: 1 / 1;
+}
+
+.yt-blocked > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.22;
+  filter: grayscale(1) blur(2px);
+}
+
+.yt-blocked-body {
+  align-self: end;
+  display: grid;
+  gap: 6px;
+  padding: 18px 18px 16px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75) 35%);
+}
+
+.yt-blocked-body strong {
+  font-size: 17px;
+}
+
+.yt-blocked-body p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.82);
+  max-width: 60ch;
+}
+
+.yt-blocked-body .yt-hint {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.yt-blocked-body .yt-hint a,
+.yt-blocked-actions .link {
+  color: #fff;
+}
+
+.yt-blocked-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 4px;
+}
+
+.yt-alt {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Sur un petit écran, l'explication ne tient pas dans le 16/9 : le bloc s'allonge. */
+@media (max-width: 560px) {
+  .yt-blocked {
+    aspect-ratio: auto;
+    min-height: 200px;
+  }
+
+  .yt-blocked-body {
+    padding: 64px 14px 14px;
+  }
+}

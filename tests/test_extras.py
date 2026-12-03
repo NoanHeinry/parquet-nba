@@ -166,6 +166,123 @@ class YoutubeTests(unittest.TestCase):
         self.assertEqual(extras.parse_feed("pas du xml"), [])
 
 
+class BlockedVideoTests(unittest.TestCase):
+    """Résumé de la NBA bloqué en France : on le repère et on cherche celui d'un diffuseur français."""
+
+    BOX = {"game": {"status": 3, "etDate": "2026-11-04", "start": "2026-11-05T03:30:00Z",
+                    "away": {"id": 1610612748}, "home": {"id": 1610612746}}}  # Heat à Clippers
+    OFFICIAL = "qz1LM3gsHNw"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = nba.CACHE
+        nba.init(Cache(Path(self.tmp.name) / "c.sqlite3"))
+        self.calls = []
+        for patcher in (
+            mock.patch.object(nba, "game_box", return_value=(self.BOX, {})),
+            mock.patch.object(extras, "_feed", return_value=[
+                {"id": self.OFFICIAL, "title": "HEAT at CLIPPERS | FULL GAME HIGHLIGHTS | November 4, 2026", "published": ""}]),
+            mock.patch.dict(os.environ, {"PARQUET_REGION": ""}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        nba.CACHE._db.close()
+        nba.CACHE = self.saved
+        self.tmp.cleanup()
+
+    def fake_youtube(self, details, search_items=()):
+        def fake(url, params=None):
+            self.calls.append((url, dict(params or {})))
+            if url == extras.VIDEOS_URL:
+                return {"items": [{"id": i, **details[i]} for i in params["id"].split(",") if i in details]}
+            if url == extras.SEARCH_URL:
+                return {"items": [{"id": {"videoId": v}, "snippet": {"title": t, "channelTitle": c}} for v, t, c in search_items]}
+            return {}
+        return fake
+
+    @staticmethod
+    def detail(blocked=(), seconds="PT9M30S", embeddable=True, live="none", allowed=None):
+        rr = {"blocked": list(blocked)} if blocked else {}
+        if allowed is not None:
+            rr = {"allowed": list(allowed)}
+        return {"contentDetails": {"duration": seconds, **({"regionRestriction": rr} if rr else {})},
+                "status": {"embeddable": embeddable}, "snippet": {"liveBroadcastContent": live, "channelTitle": "X"}}
+
+    def test_helpers(self):
+        self.assertTrue(extras.blocked_in({"regionRestriction": {"blocked": ["FR", "BE"]}}, "FR"))
+        self.assertTrue(extras.blocked_in({"regionRestriction": {"allowed": ["US", "CA"]}}, "FR"))
+        self.assertFalse(extras.blocked_in({"regionRestriction": {"allowed": ["US", "FR"]}}, "FR"))
+        self.assertFalse(extras.blocked_in({}, "FR"))
+        self.assertEqual(extras.duration_seconds("PT9M58S"), 598)
+        self.assertEqual(extras.duration_seconds("PT1H2M"), 3720)
+        self.assertIsNone(extras.duration_seconds("n'importe quoi"))
+        heat, clippers = (extras.teams_meta.team(1610612748), extras.teams_meta.team(1610612746))
+        self.assertTrue(extras.title_matches_fr("Le résumé de Heat - Clippers | NBA", heat, clippers))
+        self.assertFalse(extras.title_matches_fr("Heat vs Clippers NBA 2K27 simulation", heat, clippers))
+        self.assertFalse(extras.title_matches_fr("Heat - Clippers EN DIRECT", heat, clippers))
+        self.assertFalse(extras.title_matches_fr("Le résumé de Heat - Lakers", heat, clippers))
+        sixers, blazers = (extras.teams_meta.team(1610612755), extras.teams_meta.team(1610612757))
+        self.assertTrue(extras.title_matches_fr("Sixers - Blazers : les temps forts", sixers, blazers))
+
+    def test_official_video_playable_here(self):
+        with mock.patch.object(settings, "youtube_key", return_value=("AIzaKEY", "file")), \
+                mock.patch.object(net, "youtube_json", side_effect=self.fake_youtube({self.OFFICIAL: self.detail(blocked=["DE"])})):
+            data, _ = extras.game_video("0022600100")
+        self.assertTrue(data["found"])
+        self.assertEqual(data["videoId"], self.OFFICIAL)
+        self.assertFalse(data.get("blocked"))
+        self.assertNotIn(extras.SEARCH_URL, [c[0] for c in self.calls], "pas de recherche (100 unités) quand la vidéo passe")
+
+    def test_blocked_official_video_replaced_by_french_broadcaster(self):
+        search = [
+            ("AAAAAAAAAA1", "Heat - Clippers | NBA 2K27 simulation", "beIN SPORTS France"),
+            ("AAAAAAAAAA2", "Résumé Heat - Clippers", "Une chaîne de fan"),
+            ("AAAAAAAAAA3", "Heat - Clippers : le résumé", "beIN SPORTS France"),
+            ("AAAAAAAAAA4", "Heat - Clippers : le résumé", "Prime Video Sport France"),
+        ]
+        details = {
+            self.OFFICIAL: self.detail(blocked=["FR"]),
+            "AAAAAAAAAA3": self.detail(allowed=["QA"]),  # pas visible en France non plus
+            "AAAAAAAAAA4": self.detail(seconds="PT7M12S"),
+        }
+        with mock.patch.object(settings, "youtube_key", return_value=("AIzaKEY", "file")), \
+                mock.patch.object(net, "youtube_json", side_effect=self.fake_youtube(details, search)):
+            data, _ = extras.game_video("0022600100")
+            again, _ = extras.game_video("0022600100")
+        self.assertTrue(data["blocked"])
+        self.assertTrue(data["alternative"])
+        self.assertEqual(data["videoId"], "AAAAAAAAAA4")
+        self.assertEqual(data["channel"], "Prime Video Sport France")
+        self.assertEqual(data["official"]["videoId"], self.OFFICIAL)
+        self.assertIn("r%C3%A9sum%C3%A9", data["frSearchUrl"])
+        search_call = next(p for u, p in self.calls if u == extras.SEARCH_URL)
+        self.assertEqual(search_call["regionCode"], "FR")
+        self.assertNotIn("channelId", search_call)
+        self.assertEqual(again["videoId"], "AAAAAAAAAA4")
+        self.assertEqual(sum(1 for u, _ in self.calls if u == extras.SEARCH_URL), 1, "la recherche est gardée en cache")
+
+    def test_blocked_without_any_french_version(self):
+        with mock.patch.object(settings, "youtube_key", return_value=("AIzaKEY", "file")), \
+                mock.patch.object(net, "youtube_json", side_effect=self.fake_youtube({self.OFFICIAL: self.detail(blocked=["FR"])})):
+            data, _ = extras.game_video("0022600100")
+        self.assertTrue(data["blocked"])
+        self.assertNotIn("alternative", data)
+        self.assertEqual(data["videoId"], self.OFFICIAL)
+
+    def test_reported_by_the_browser_without_key(self):
+        with mock.patch.object(settings, "youtube_key", return_value=("", "")), \
+                mock.patch.object(extras, "_embeddable", return_value=True):
+            before, _ = extras.game_video("0022600100")
+            self.assertFalse(before.get("blocked"))
+            self.assertFalse(extras.report_blocked("pas un id"))
+            self.assertTrue(extras.report_blocked(self.OFFICIAL))
+            after, _ = extras.game_video("0022600100")
+        self.assertTrue(after["blocked"])
+        self.assertFalse(after["configured"])
+
+
 class TransactionTests(unittest.TestCase):
     def test_french_sentences(self):
         cases = [
@@ -506,6 +623,23 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(body["data"]["youtube"]["configured"])
 
+
+    def test_blocked_video_report(self):
+        def send(body, origin=None):
+            headers = {"Content-Type": "application/json"}
+            if origin:
+                headers["Origin"] = origin
+            req = urllib.request.Request(self.base + "/api/video/bloquee", data=json.dumps(body).encode(), method="POST", headers=headers)
+            try:
+                with urllib.request.urlopen(req) as r:
+                    return r.status
+            except urllib.error.HTTPError as exc:
+                return exc.code
+
+        self.assertEqual(send({"videoId": "qz1LM3gsHNw"}, origin="http://evil.example"), 403)
+        self.assertEqual(send({"videoId": "../etc"}), 400)
+        self.assertEqual(send({"videoId": "qz1LM3gsHNw"}), 200)
+        self.assertIn("qz1LM3gsHNw", extras.reported_blocked())
 
 if __name__ == "__main__":
     unittest.main()

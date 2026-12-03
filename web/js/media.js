@@ -13,8 +13,9 @@ function playIcon() {
 }
 
 // Lecteur YouTube « léger » : une image et un bouton, le vrai lecteur ne se charge qu'au clic
-// (rien n'est envoyé à YouTube tant qu'on ne lance pas la vidéo).
-export function youtubePlayer({ videoId, title, url, embeddable = true }) {
+// (rien n'est envoyé à YouTube tant qu'on ne lance pas la vidéo). onError(code) est appelé si
+// le lecteur refuse la vidéo (bloquée dans le pays, retirée…).
+export function youtubePlayer({ videoId, title, url, embeddable = true, onError = null }) {
   const thumb = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
   const link = url || `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
   if (!embeddable) {
@@ -33,31 +34,109 @@ export function youtubePlayer({ videoId, title, url, embeddable = true }) {
     h("span", { class: "yt-play" }, playIcon())
   );
   btn.addEventListener("click", () => {
+    const params = new URLSearchParams({ autoplay: "1", rel: "0", enablejsapi: "1", origin: location.origin });
     const frame = h("iframe", {
       class: "yt-frame",
-      src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&rel=0`,
+      src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?${params}`,
       title,
       allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
       allowfullscreen: "",
       referrerpolicy: "strict-origin-when-cross-origin",
     });
+    if (onError) watchErrors(frame, videoId, onError);
     btn.replaceWith(frame);
   });
   return btn;
 }
 
-export function youtubeBlock(video) {
+// Le lecteur intégré prévient la page de ses erreurs par postMessage une fois qu'on l'écoute.
+function watchErrors(frame, videoId, onError) {
+  const onMsg = (e) => {
+    if (!frame.isConnected) return window.removeEventListener("message", onMsg);
+    if (e.source !== frame.contentWindow || !/youtube(-nocookie)?\.com$/.test(new URL(e.origin).hostname)) return;
+    let d;
+    try {
+      d = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+    } catch {
+      return;
+    }
+    if (d?.event === "onError") {
+      window.removeEventListener("message", onMsg);
+      onError(Number(d.info) || 0, frame);
+    }
+  };
+  window.addEventListener("message", onMsg);
+  frame.addEventListener("load", () => {
+    frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: videoId, channel: "widget" }), "*");
+  });
+}
+
+const where = (region) => (!region || region === "FR" ? "en France" : "dans ton pays");
+
+// Vidéo que YouTube ne montre pas ici (droits TV) : on le dit et on propose une autre piste.
+export function blockedVideo({ videoId, url, frSearchUrl, region, note, configured }) {
+  const thumb = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
   return h(
+    "div",
+    { class: "yt-blocked", role: "note" },
+    h("img", { src: thumb, alt: "", loading: "lazy" }),
+    h(
+      "div",
+      { class: "yt-blocked-body" },
+      h("strong", null, `Vidéo bloquée ${where(region)}`),
+      h(
+        "p",
+        null,
+        note ||
+          (region === "FR" || !region
+            ? "La NBA réserve cette vidéo aux diffuseurs français (beIN SPORTS, Prime Video) : YouTube ne la montre pas ici."
+            : "La NBA réserve cette vidéo aux chaînes qui ont les droits TV dans ton pays.")
+      ),
+      configured === false
+        ? h("p", { class: "yt-hint" }, "Avec une clé YouTube, Parquet cherche tout seul une version française. ", h("a", { href: "#/etat" }, "Ajouter une clé"))
+        : null,
+      h(
+        "div",
+        { class: "yt-blocked-actions" },
+        frSearchUrl ? h("a", { class: "btn primary", href: frSearchUrl, target: "_blank", rel: "noopener" }, "Chercher un résumé en français ↗") : null,
+        url ? h("a", { class: "link", href: url, target: "_blank", rel: "noopener" }, "Essayer sur YouTube") : null
+      )
+    )
+  );
+}
+
+function reportBlocked(videoId) {
+  return fetch("/api/video/bloquee", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videoId }) }).catch(() => {});
+}
+
+// Codes d'erreur du lecteur qui veulent dire « pas lisible ici » (et non un souci passager).
+const REFUSED = new Set([100, 101, 150, 152, 153]);
+
+// video : { videoId, title, url, embeddable, blocked, alternative, channel, region, frSearchUrl, note }
+// onBlocked() (facultatif) peut renvoyer une promesse d'un autre bloc à afficher à la place.
+export function youtubeBlock(video, { onBlocked = null } = {}) {
+  if (video.blocked && !video.alternative) return h("figure", { class: "yt-block" }, blockedVideo(video));
+  let fig;
+  const fallBack = async (code) => {
+    const blocked = blockedVideo({ ...video, note: REFUSED.has(code) ? null : "YouTube n'arrive pas à lire cette vidéo ici." });
+    fig.replaceChildren(blocked);
+    if (!REFUSED.has(code)) return;
+    await reportBlocked(video.videoId);
+    const next = onBlocked ? await onBlocked().catch(() => null) : null;
+    if (next && fig.isConnected) fig.replaceWith(next);
+  };
+  fig = h(
     "figure",
     { class: "yt-block" },
-    youtubePlayer(video),
+    youtubePlayer({ ...video, onError: fallBack }),
     h(
       "figcaption",
       null,
-      h("span", null, video.title),
+      h("span", null, video.title, video.alternative ? h("small", { class: "yt-alt" }, `Version française · ${video.channel}`) : null),
       h("a", { class: "link", href: video.url, target: "_blank", rel: "noopener" }, "Ouvrir sur YouTube")
     )
   );
+  return fig;
 }
 
 // Extrait d'un moment décisif : une vidéo de quelques secondes servie par NBA.com.

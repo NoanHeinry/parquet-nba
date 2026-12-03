@@ -127,6 +127,10 @@ class Cache:
             fetched_at, data = self._write(key, data, persist)
             return data, {"fetchedAt": fetched_at, "stale": False}
 
+    def put(self, key: str, data: Any, persist: bool = True) -> None:
+        """Enregistre une valeur calculée ailleurs (ex. vidéos signalées bloquées par le navigateur)."""
+        self._write(key, data, persist)
+
     def stats(self) -> dict:
         with self._db_lock:
             count, size = self._db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(payload)), 0) FROM cache").fetchone()

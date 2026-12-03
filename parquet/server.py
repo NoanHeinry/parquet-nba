@@ -461,6 +461,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/photos/"):
             self._photo_upload(path)
             return
+        if path == "/api/video/bloquee":
+            self._video_blocked()
+            return
         if path != "/api/settings/youtube":
             self._json(404, {"error": "Adresse d'API inconnue"})
             return
@@ -488,6 +491,22 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {"error": f"Impossible d'enregistrer la clé ({exc.__class__.__name__})"})
             return
         self._json(200, {"data": {"youtube": settings.youtube_status()}, "meta": {}})
+
+    def _video_blocked(self) -> None:
+        """POST /api/video/bloquee {"videoId"} : le lecteur YouTube a refusé la vidéo dans ce pays."""
+        if not self._same_origin():
+            self._json(403, {"error": "Requête refusée"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            payload = json.loads(self.rfile.read(min(length, 1024)) or b"{}") if 0 < length <= 1024 else {}
+            video_id = str(payload.get("videoId") or "")
+        except (ValueError, AttributeError):
+            video_id = ""
+        if not extras.report_blocked(video_id):
+            self._json(400, {"error": "Identifiant de vidéo invalide"})
+            return
+        self._json(200, {"data": {"ok": True}, "meta": {}})
 
     def _photo_upload(self, path: str) -> None:
         """POST /api/photos/<joueur> (image en corps de requête) ou /api/photos/<joueur>/supprimer."""

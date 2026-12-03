@@ -97,7 +97,7 @@ export function createRecap(ctx) {
       api(`/videos/night?date=${day}`, { signal: ctx.signal })
         .then(({ data: v }) => {
           if (!ctx.active || !v.videos.length || lastKey !== key) return;
-          el.append(h("div", { class: "recap-videos" }, v.videos.map((x) => youtubeBlock({ videoId: x.videoId, title: `${x.label} : ${x.title}`, url: x.url }))));
+          el.append(h("div", { class: "recap-videos" }, v.videos.map((x) => youtubeBlock({ ...x, title: `${x.label} : ${x.title}`, region: v.region, frSearchUrl: v.frSearchUrl }))));
         })
         .catch(() => {});
     } catch (err) {

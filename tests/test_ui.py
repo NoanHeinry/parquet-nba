@@ -254,6 +254,35 @@ class InterfaceTests(unittest.TestCase):
                 return !el.closest('.notif-panel').contains(hit); }).length""")
             self.assertEqual(covered, 0)
 
+    def test_video_blocked_in_france_offers_a_french_search(self):
+        """Résumé de la NBA bloqué en France : le lecteur le signale, Parquet propose une version française."""
+        reports = []
+        video = {"found": True, "configured": False, "status": 3, "region": "FR", "videoId": "qz1LM3gsHNw", "title": "HEAT at CLIPPERS | FULL GAME HIGHLIGHTS",
+                 "url": "https://www.youtube.com/watch?v=qz1LM3gsHNw", "embeddable": True, "searchUrl": "https://www.youtube.com/results?search_query=x",
+                 "frSearchUrl": "https://www.youtube.com/results?search_query=r%C3%A9sum%C3%A9+Heat+Clippers+NBA"}
+        self.page.route("**/api/game/0012600050/video", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"data": video, "meta": {}})))
+        self.page.route("**/api/video/bloquee", lambda route: (reports.append(route.request.post_data_json), route.fulfill(status=200, content_type="application/json", body='{"data":{"ok":true}}')))
+        self.page.route("https://i.ytimg.com/**", lambda route: route.fulfill(status=404, body=""))
+        # Faux lecteur YouTube qui répond comme le vrai à une vidéo bloquée dans le pays (erreur 150).
+        player = """<script>addEventListener('message', (e) => { const d = JSON.parse(e.data);
+          if (d.event === 'listening') parent.postMessage(JSON.stringify({event: 'onError', info: 150, channel: 'widget'}), '*'); });</script>"""
+        self.page.route("https://www.youtube-nocookie.com/embed/**", lambda route: route.fulfill(status=200, content_type="text/html", body=player))
+        self.open("#/match/0012600050")
+        self.page.click('[role="tab"][data-tab="videos"]')
+        self.page.click(".video-main .yt-lite")
+        self.page.wait_for_selector(".video-main .yt-blocked")
+        self.assertIn("bloquée en France", self.page.inner_text(".video-main .yt-blocked"))
+        self.assertIn("r%C3%A9sum%C3%A9", self.page.get_attribute(".video-main .yt-blocked a.btn", "href"))
+        self.assertIn("#/etat", self.page.get_attribute(".video-main .yt-hint a", "href"))
+        self.page.wait_for_timeout(300)
+        self.assertEqual(reports, [{"videoId": "qz1LM3gsHNw"}])
+        # Déjà connue comme bloquée : plus de lecteur, directement l'explication.
+        video["blocked"] = True
+        self.page.reload()
+        self.page.click('[role="tab"][data-tab="videos"]')
+        self.page.wait_for_selector(".video-main .yt-blocked")
+        self.assertEqual(self.page.locator(".video-main .yt-lite").count(), 0)
+
     def test_game_page_tabs_and_flow_chart(self):
         self.open("#/match/0012600050")
         self.page.wait_for_selector(".flow-chart")

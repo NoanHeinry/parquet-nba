@@ -476,7 +476,14 @@ function videosView(panel, game, ctx, loadExtras) {
   panel.replaceChildren(yt, nba);
   if (game.status === 3) {
     section(yt, () => api(`/game/${game.id}/video`, { signal: ctx.signal }), ({ data }) => {
-      if (data.found) return youtubeBlock({ videoId: data.videoId, title: data.title, url: data.url, embeddable: data.embeddable });
+      if (data.found) {
+        // Si le lecteur refuse la vidéo, le serveur cherche (avec une clé) une version française.
+        const retry = async () => {
+          const { data: d } = await api(`/game/${game.id}/video`, { signal: ctx.signal });
+          return d.alternative ? youtubeBlock(d) : null;
+        };
+        return youtubeBlock(data, { onBlocked: retry });
+      }
       return h(
         "p",
         { class: "video-missing" },
