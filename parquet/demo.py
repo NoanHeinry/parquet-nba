@@ -785,6 +785,29 @@ def player_index() -> dict:
     return wrap(rs("PlayerIndex", hdr, rows))
 
 
+_FRANCHISE_ROWS: dict[int, list] | None = None
+
+
+def franchise_players(team_id: int) -> dict:
+    """Joueurs passés par chaque franchise, d'après les carrières fictives de la démo (mêmes équipes que leurs fiches)."""
+    global _FRANCHISE_ROWS
+    if _FRANCHISE_ROWS is None:
+        by_team: dict[int, dict[int, list]] = {}
+        names = {row[0]: f"{row[2]} {row[1]}" for row in player_index()["resultSets"][0]["rowSet"]}
+        for pid in names:
+            seasons = player_career(pid)["resultSets"][0]["rowSet"]
+            for row in seasons:
+                if not row[3]:
+                    continue
+                stats = dict(zip(STAT_COLS, row[6:]))
+                acc = by_team.setdefault(row[3], {}).setdefault(pid, [0] * 6)
+                for i, k in enumerate(("GP", "PTS", "REB", "AST", "STL", "BLK")):
+                    acc[i] += int(stats[k])
+        _FRANCHISE_ROWS = {tid: [[tid, pid, names[pid], *acc] for pid, acc in players.items()] for tid, players in by_team.items()}
+    hdr = ["TEAM_ID", "PERSON_ID", "PLAYER", "GP", "PTS", "REB", "AST", "STL", "BLK"]
+    return wrap(rs("FranchisePlayers", hdr, _FRANCHISE_ROWS.get(team_id, [])))
+
+
 def draft_history() -> dict:
     """Une draft fictive par saison depuis 1990 (deux tours de 30 choix) : les joueurs de la démo
     à leur année de draft, d'anciens joueurs de l'index, et des inconnus jamais arrivés en NBA."""
@@ -1000,6 +1023,8 @@ def _handle_base(url: str, params: dict | None):
             return team_details(int(params["TeamID"]))
         if ep == "teamyearbyyearstats":
             return team_year_by_year(int(params["TeamID"]))
+        if ep == "franchiseplayers":
+            return franchise_players(int(params["TeamID"]))
         if ep == "franchisehistory":
             return franchise_history()
         if ep == "leaguestandingsv3":

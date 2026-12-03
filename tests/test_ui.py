@@ -20,7 +20,7 @@ try:
 except ImportError:  # pragma: no cover - dépend de l'environnement
     sync_playwright = None
 
-from parquet import demo, nba, net, photos, pronos
+from parquet import demo, games, nba, net, photos, pronos
 from parquet.cache import Cache
 from parquet.server import make_server
 from tests.test_extras import tiny_png
@@ -46,6 +46,8 @@ class InterfaceTests(unittest.TestCase):
         nba.init(Cache(Path(cls.tmp.name) / "ui.sqlite3"))
         photos.init(Path(cls.tmp.name) / "photos")
         pronos.init(Path(cls.tmp.name) / "pronos.json")
+        games.reset()
+        games.franchises_by_player(wait=True)  # les jeux trouvent les données prêtes
         cls.server = make_server("127.0.0.1", 0)
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}/"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -306,6 +308,55 @@ class InterfaceTests(unittest.TestCase):
         card.locator(".pr-team").nth(1).click()
         self.page.wait_for_timeout(400)
         self.assertEqual(self.page.locator(".pr-game.has-pick").count(), 0)
+        self.assertEqual(self.errors, [])
+
+    def test_games_grid_mystery_draft(self):
+        """Jeux : la grille (bonne et mauvaise réponse), le parcours (trouvé), la draft (note finale)."""
+        self.open("#/jeux")
+        self.assertEqual(self.page.locator(".gm-card").count(), 6)
+        api = lambda path: self.page.evaluate(f"async () => (await (await fetch('/api{path}')).json()).data")  # noqa: E731
+        idx = api("/players/index")
+        names = {r[0]: f"{r[1]} {r[2]}" for r in idx["rows"]}
+
+        # La grille : une bonne réponse remplit la case, une mauvaise coûte un essai.
+        self.open("#/jeux/grille")
+        self.page.wait_for_selector(".gr-board")
+        g = api("/jeux/grille")
+        good = g["cells"][0][0][0][0]  # (la démo a beaucoup d'homonymes : la grille accepte le nom)
+        self.page.locator(".gr-cell").first.click()
+        self.page.fill(".gm-input", names[good])
+        self.page.wait_for_selector(".gm-suggest li")
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_selector(".gr-cell.is-ok")
+        self.assertEqual(self.page.locator(".gm-sheet").count(), 0)
+        valid = {names.get(pid) for pid, _ in g["cells"][0][1]}
+        wrong = next(pid for pid in names if names[pid] not in valid and names[pid] != names[good])
+        self.page.locator("button.gr-cell").first.click()
+        self.page.fill(".gm-input", names[wrong])
+        self.page.wait_for_selector(".gm-suggest li")
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_selector(".gr-miss")
+        self.assertIn("7 essais restants", self.page.inner_text(".gm-sheet"))
+        self.page.keyboard.press("Escape")
+        self.page.reload()
+        self.page.wait_for_selector(".gr-cell.is-ok")  # la partie du jour est retenue
+
+        # Le parcours : trouvé du premier coup.
+        self.open("#/jeux/parcours")
+        self.page.wait_for_selector(".my-path li")
+        m = api("/jeux/parcours")
+        self.assertEqual(self.page.locator(".my-path li").count(), len(m["stints"]))
+        self.page.fill(".gm-input", m["name"])
+        self.page.wait_for_selector(".gm-suggest li")
+        self.page.locator(".gm-suggest li", has_text=m["name"]).first.dispatch_event("pointerdown")
+        self.page.wait_for_selector(".my-answer.is-won")
+
+        # La draft : 5 choix, puis la note.
+        self.open("#/jeux/draft/test")
+        for _ in range(5):
+            self.page.locator(".dg-player").first.click()
+        self.page.wait_for_selector(".dg-grade")
+        self.assertEqual(self.page.locator(".dg-line").count(), 5)
         self.assertEqual(self.errors, [])
 
     def test_game_page_tabs_and_flow_chart(self):

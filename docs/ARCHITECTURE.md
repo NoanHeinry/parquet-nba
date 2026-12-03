@@ -75,6 +75,8 @@ Toutes les réponses de l'API ont la forme `{"data": …, "meta": {"fetchedAt": 
 | `GET /api/teams/advanced?season=AAAA-AA` | Statistiques avancées des 30 équipes (pour 100 possessions) et leur rang dans chaque catégorie | `leaguedashteamstats` (`parquet/teamstats.py`) |
 | `GET /api/team/{id}/profile` | Profil de jeu d'une équipe et ses cinq les plus utilisés | `leaguedashteamstats`, `leaguedashlineups` |
 | `GET /api/h2h/{a}/{b}` | Face-à-face : bilans, séries de playoffs, derniers matchs, prochains rendez-vous | `leaguegamefinder`, calendrier |
+| `GET /api/pronos?date=` · `GET /api/pronos/bilan` · `POST /api/pronos` | Pronostics : matchs du jour avec le pronostic de chacun, bilan de la saison ; enregistrement refusé après le coup d'envoi | `data/pronos.json` |
+| `GET /api/jeux/grille` · `/api/jeux/parcours` · `/api/jeux/draft` (`?graine=`) | Jeux : grille, parcours mystère, draft, tirés d'une graine (la date de Paris par défaut). Réponse `{ready: false, done, total}` tant que les 30 listes `franchiseplayers` ne sont pas prêtes | cache (`games:*`) |
 | `POST /api/video/bloquee` | Le lecteur YouTube du navigateur a refusé une vidéo (bloquée dans le pays) : Parquet ne la propose plus et, avec une clé, cherche le résumé d'un diffuseur français | cache (`yt:blocked`) |
 | `GET /api/settings` · `POST /api/settings/youtube` | État de la clé YouTube (jamais la clé elle-même) ; enregistrement après vérification | `data/settings.json` |
 | `GET /api/status` | Version, saison, journée NBA, mode démo | Parquet |

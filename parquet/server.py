@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
-from . import __version__, access, extras, history, nba, net, photos, player_news, player_season, pronos, season, settings, teams_meta, teamstats, verify
+from . import __version__, access, extras, games, history, nba, net, photos, player_news, player_season, pronos, season, settings, teams_meta, teamstats, verify
 from .net import SourceError
 
 WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
@@ -181,6 +181,26 @@ def api_pronos(q):
 def api_pronos_summary(q):
     season = q.get("saison") or None
     return _no_meta(pronos.summary(season if season and nba.valid_season(season) else None))
+
+
+def _seed(q) -> str:
+    seed = q.get("graine") or ""
+    return seed if re.fullmatch(r"[A-Za-z0-9-]{1,24}", seed) else games.today_seed()
+
+
+@route(r"/api/jeux/grille")
+def api_games_grid(q):
+    return _no_meta(games.grid(_seed(q)))
+
+
+@route(r"/api/jeux/parcours")
+def api_games_mystery(q):
+    return _no_meta(games.mystery(_seed(q)))
+
+
+@route(r"/api/jeux/draft")
+def api_games_draft(q):
+    return _no_meta(games.draft(_seed(q)))
 
 
 @route(r"/api/settings")
