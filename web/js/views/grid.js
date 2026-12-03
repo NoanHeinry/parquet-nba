@@ -25,7 +25,8 @@ function originality(answers, pid) {
   return Math.round((i / (answers.length - 1)) * 100);
 }
 
-export async function render(ctx, seedParam) {
+export async function render(ctx) {
+  const seedParam = ctx.params[0] || "";
   const top = poster(ctx, { kicker: "Jeu", title: "La grille", size: "slim" });
   const body = h("div", { class: "gr-page" });
   ctx.outlet.append(top.el, body);

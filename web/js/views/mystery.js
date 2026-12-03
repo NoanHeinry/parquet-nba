@@ -23,7 +23,8 @@ function hintList(m) {
   return out;
 }
 
-export async function render(ctx, seedParam) {
+export async function render(ctx) {
+  const seedParam = ctx.params[0] || "";
   const top = poster(ctx, { kicker: "Jeu", title: "Le parcours", size: "slim" });
   const body = h("div", { class: "my-page" });
   ctx.outlet.append(top.el, body);

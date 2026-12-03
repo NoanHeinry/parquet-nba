@@ -15579,36 +15579,51 @@ a.rs-row:hover .rs-who b {
   }
 }
 
-/* 5.3 Vidéo bloquée dans le pays (droits TV) : vignette éteinte, explication et autre piste. */
+/* 5.3 Vidéo bloquée dans le pays (droits TV) : à gauche l'image (le résumé NBA.com s'il existe),
+   à droite l'explication et les autres pistes. Compact, tout est visible sans défiler. */
 .yt-blocked {
-  position: relative;
   display: grid;
-  aspect-ratio: 16 / 9;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  align-items: center;
+  gap: 0;
+  max-width: 1000px;
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
+  background: var(--surface);
+}
+
+.yb-media {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
   background: #000;
-  color: #fff;
+  overflow: hidden;
 }
 
-.yt-blocked > img,
-.yt-blocked-body {
-  grid-area: 1 / 1;
-}
-
-.yt-blocked > img {
+.yb-media img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.22;
-  filter: grayscale(1) blur(2px);
+  display: block;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.yb-media.is-recap img {
+  opacity: 0.9;
+  filter: none;
+  transition: opacity 0.15s ease;
+}
+
+.yb-media.is-recap:hover img {
+  opacity: 1;
 }
 
 .yt-blocked-body {
-  align-self: end;
   display: grid;
-  gap: 6px;
-  padding: 18px 18px 16px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75) 35%);
+  gap: 8px;
+  padding: 18px 20px;
 }
 
 .yt-blocked-body strong {
@@ -15617,20 +15632,14 @@ a.rs-row:hover .rs-who b {
 
 .yt-blocked-body p {
   margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: rgba(255, 255, 255, 0.82);
-  max-width: 60ch;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-2);
 }
 
 .yt-blocked-body .yt-hint {
   font-size: 12.5px;
-  color: rgba(255, 255, 255, 0.65);
-}
-
-.yt-blocked-body .yt-hint a,
-.yt-blocked-actions .link {
-  color: #fff;
+  color: var(--muted);
 }
 
 .yt-blocked-actions {
@@ -15641,6 +15650,16 @@ a.rs-row:hover .rs-who b {
   margin-top: 4px;
 }
 
+@media (max-width: 700px) {
+  .yt-blocked {
+    grid-template-columns: 1fr;
+  }
+
+  .yt-blocked-body {
+    padding: 14px;
+  }
+}
+
 .yt-alt {
   display: block;
   margin-top: 2px;
@@ -15648,17 +15667,6 @@ a.rs-row:hover .rs-who b {
   color: var(--muted);
 }
 
-/* Sur un petit écran, l'explication ne tient pas dans le 16/9 : le bloc s'allonge. */
-@media (max-width: 560px) {
-  .yt-blocked {
-    aspect-ratio: auto;
-    min-height: 200px;
-  }
-
-  .yt-blocked-body {
-    padding: 64px 14px 14px;
-  }
-}
 
 /* 6.0 Pronostics */
 .pr-nav {

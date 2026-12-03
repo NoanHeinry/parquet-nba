@@ -474,15 +474,30 @@ function videosView(panel, game, ctx, loadExtras) {
   const yt = h("div", { class: "video-main" });
   const nba = h("div");
   panel.replaceChildren(yt, nba);
+  let ytLoad = null;
+  let recapAbove = false; // le résumé NBA.com est déjà affiché en haut : pas deux fois
   if (game.status === 3) {
-    section(yt, () => api(`/game/${game.id}/video`, { signal: ctx.signal }), ({ data }) => {
+    // Le résumé NBA.com sert de secours quand YouTube bloque la vidéo : on le charge en même temps.
+    const load = async () => {
+      const res = await api(`/game/${game.id}/video`, { signal: ctx.signal });
+      const ex = await loadExtras().catch(() => null);
+      res.data.recap = ex?.page?.recap || null;
+      return res;
+    };
+    ytLoad = load();
+    section(yt, () => ytLoad, ({ data }) => {
+      if ((data.blocked && !data.alternative) || !data.found) recapAbove = Boolean(data.recap);
       if (data.found) {
         // Si le lecteur refuse la vidéo, le serveur cherche (avec une clé) une version française.
         const retry = async () => {
           const { data: d } = await api(`/game/${game.id}/video`, { signal: ctx.signal });
-          return d.alternative ? youtubeBlock(d) : null;
+          return d.alternative ? youtubeBlock({ ...d, recap: data.recap }) : null;
         };
         return youtubeBlock(data, { onBlocked: retry });
+      }
+      if (data.recap) {
+        // Pas de résumé YouTube (ou pas encore) : celui de NBA.com en premier.
+        return [nbaRecapCard(data.recap), h("p", { class: "video-missing" }, h("a", { class: "link", href: data.searchUrl, target: "_blank", rel: "noopener" }, "Chercher aussi sur YouTube ↗"))];
       }
       return h(
         "p",
@@ -496,11 +511,15 @@ function videosView(panel, game, ctx, loadExtras) {
   } else {
     yt.append(h("p", { class: "video-missing" }, "Les vidéos arrivent après le match."));
   }
-  section(nba, loadExtras, (ex) => {
+  section(nba, async () => {
+    const ex = await loadExtras();
+    await ytLoad?.catch(() => null);
+    return ex;
+  }, (ex) => {
     const page = ex.page;
     if (!page) return ex.pageError ? h("p", { class: "note" }, `Vidéos NBA.com indisponibles (${ex.pageError}).`) : null;
     return [
-      page.recap ? nbaRecapCard(page.recap) : null,
+      page.recap && !recapAbove ? nbaRecapCard(page.recap) : null,
       page.moments?.length ? h("div", { class: "moments", "aria-label": "Moments décisifs" }, page.moments.map(momentCard)) : null,
       page.highlights?.length
         ? h("p", { class: "video-links" }, page.highlights.map((v) => h("a", { class: "link", href: v.url, target: "_blank", rel: "noopener", lang: "en" }, v.title, v.duration ? h("small", null, ` ${v.duration}`) : null)))

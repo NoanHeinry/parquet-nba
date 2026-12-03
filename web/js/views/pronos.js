@@ -168,7 +168,8 @@ function summaryView(s) {
   );
 }
 
-export async function render(ctx, dayParam) {
+export async function render(ctx) {
+  const dayParam = ctx.params[0] || "";
   const top = poster(ctx, { kicker: "Le jeu de la saison", title: "Pronostics", size: "slim" });
   const nav = h("div", { class: "pr-nav" });
   const list = h("div", { class: "pr-list" }, loading("Chargement des matchs…"));

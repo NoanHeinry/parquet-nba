@@ -284,8 +284,11 @@ class InterfaceTests(unittest.TestCase):
         self.page.click('[role="tab"][data-tab="videos"]')
         self.page.click(".video-main .yt-lite")
         self.page.wait_for_selector(".video-main .yt-blocked")
-        self.assertIn("bloquée en France", self.page.inner_text(".video-main .yt-blocked"))
-        self.assertIn("r%C3%A9sum%C3%A9", self.page.get_attribute(".video-main .yt-blocked a.btn", "href"))
+        self.assertIn("bloqué en France", self.page.inner_text(".video-main .yt-blocked"))
+        # Le résumé officiel de NBA.com passe en premier, une seule fois sur la page.
+        self.assertIn("nba.com", self.page.get_attribute(".video-main .yt-blocked a.btn.primary", "href"))
+        self.assertIn("r%C3%A9sum%C3%A9", self.page.locator(".video-main .yt-blocked a.btn", has_text="français").get_attribute("href"))
+
         self.assertIn("#/etat", self.page.get_attribute(".video-main .yt-hint a", "href"))
         self.page.wait_for_timeout(300)
         self.assertEqual(reports, [{"videoId": "qz1LM3gsHNw"}])
@@ -293,8 +296,10 @@ class InterfaceTests(unittest.TestCase):
         video["blocked"] = True
         self.page.reload()
         self.page.click('[role="tab"][data-tab="videos"]')
-        self.page.wait_for_selector(".video-main .yt-blocked")
+        self.page.wait_for_selector(".video-main .yt-blocked.has-recap")
         self.assertEqual(self.page.locator(".video-main .yt-lite").count(), 0)
+        self.page.wait_for_selector(".moments")
+        self.assertEqual(self.page.locator(".nba-recap").count(), 0, "le résumé NBA.com n'apparaît qu'une fois")
 
     def test_pronostics_pick_margin_lock_and_summary(self):
         """Pronostics : choisir un vainqueur et l'écart avant le coup d'envoi, retrouvés après rechargement."""
@@ -314,6 +319,14 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(card.locator(".pr-margins .chip").nth(2).get_attribute("aria-pressed"), "true")
         self.page.wait_for_selector(".pr-summary")
         self.assertIn("attend son résultat", self.page.inner_text(".pr-sum-sec"))
+        # Changer de jour : la veille s'affiche bien (et pas encore aujourd'hui).
+        today = self.page.inner_text(".pr-nav strong")
+        self.page.click(".pr-nav a >> nth=0")
+        self.page.wait_for_function(f"document.querySelector('.pr-nav strong')?.textContent !== {json.dumps(today)}")
+        self.assertRegex(self.page.url, r"#/pronos/\d{4}-\d{2}-\d{2}$")
+        self.page.go_back()
+        self.page.wait_for_function(f"document.querySelector('.pr-nav strong')?.textContent === {json.dumps(today)}")
+        card = self.page.locator(".pr-game.is-open").first
         # Retirer le pronostic : on touche à nouveau l'équipe choisie.
         card.locator(".pr-team").nth(1).click()
         self.page.wait_for_timeout(400)
@@ -350,6 +363,10 @@ class InterfaceTests(unittest.TestCase):
         self.page.keyboard.press("Escape")
         self.page.reload()
         self.page.wait_for_selector(".gr-cell.is-ok")  # la partie du jour est retenue
+        # Partie libre : une autre grille, vierge.
+        self.page.get_by_role("link", name="Partie libre").click()
+        self.page.wait_for_function("/libre/i.test(document.querySelector('.poster')?.textContent || '')")
+        self.assertEqual(self.page.locator(".gr-cell.is-ok").count(), 0)
 
         # Le parcours : trouvé du premier coup.
         self.open("#/jeux/parcours")
@@ -698,7 +715,8 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(self.page.locator(".qz-mode").count(), 3)
         self.assertEqual(self.page.locator(".qz-team").count(), 30)
         self.assertEqual(self.page.locator(".qz-day").count(), 14)
-        self.assertEqual(self.page.locator(".menu-link[href='#/jeu']").count(), 1)
+        self.assertEqual(self.page.locator(".menu-link[href='#/jeux']").count(), 1)
+        self.assertEqual(self.page.locator(".menu-link[href='#/jeu']").count(), 0, "pas d'entrée « Jeu » en double dans le menu")
         # Le niveau choisi est retenu.
         self.page.click(".qz-seg-btn:has-text('Expert')")
         self.assertEqual(self.quiz_state()["prefs"]["level"], "expert")
@@ -1310,7 +1328,8 @@ class InterfaceTests(unittest.TestCase):
         self.page.wait_for_selector(".moments")
         self.assertEqual(self.page.locator(".moment").count(), 5)
         self.assertTrue(self.page.locator(".nba-recap").is_visible())
-        href = self.page.locator("a.btn", has_text="Chercher sur YouTube").get_attribute("href")
+        self.assertEqual(self.page.locator(".nba-recap").count(), 1, "résumé NBA.com en haut, une seule fois")
+        href = self.page.locator("a", has_text="Chercher aussi sur YouTube").get_attribute("href")
         self.assertTrue(href.startswith("https://www.youtube.com/results?search_query="))
 
     def test_pregame_injuries(self):

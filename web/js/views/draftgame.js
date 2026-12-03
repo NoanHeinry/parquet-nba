@@ -19,7 +19,8 @@ function grade(ratio) {
 
 const years = (p) => (p.from ? `${p.from}–${p.to || ""}` : "");
 
-export async function render(ctx, seedParam) {
+export async function render(ctx) {
+  const seedParam = ctx.params[0] || "";
   const top = poster(ctx, { kicker: "Jeu", title: "Draft ton 5", size: "slim" });
   const body = h("div", { class: "dg-page" });
   ctx.outlet.append(top.el, body);

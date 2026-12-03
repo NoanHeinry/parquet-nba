@@ -73,34 +73,47 @@ function watchErrors(frame, videoId, onError) {
 
 const where = (region) => (!region || region === "FR" ? "en France" : "dans ton pays");
 
-// Vidéo que YouTube ne montre pas ici (droits TV) : on le dit et on propose une autre piste.
-export function blockedVideo({ videoId, url, frSearchUrl, region, note, configured }) {
+// Vidéo que YouTube ne montre pas ici (droits TV) : on le dit et on propose ce qui marche,
+// d'abord le résumé officiel de NBA.com (lecteur de NBA.com, sans le blocage de YouTube).
+// recap : { url, image, title, duration } tiré de la page du match sur NBA.com.
+export function blockedVideo({ videoId, url, frSearchUrl, region, note, configured, recap }) {
   const thumb = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
+  const media = recap?.url
+    ? h(
+        "a",
+        { class: "yb-media is-recap", href: recap.url, target: "_blank", rel: "noopener", "aria-label": "Regarder le résumé officiel sur NBA.com" },
+        h("img", { src: recap.image || thumb, alt: "", loading: "lazy" }),
+        h("span", { class: "yt-play" }, playIcon()),
+        h("span", { class: "yt-note" }, `Résumé NBA.com${recap.duration ? ` · ${recap.duration}` : ""}`)
+      )
+    : h("div", { class: "yb-media" }, h("img", { src: thumb, alt: "", loading: "lazy" }));
   return h(
     "div",
-    { class: "yt-blocked", role: "note" },
-    h("img", { src: thumb, alt: "", loading: "lazy" }),
+    { class: `yt-blocked${recap?.url ? " has-recap" : ""}`, role: "note" },
+    media,
     h(
       "div",
       { class: "yt-blocked-body" },
-      h("strong", null, `Vidéo bloquée ${where(region)}`),
+      h("strong", null, `Résumé YouTube bloqué ${where(region)}`),
       h(
         "p",
         null,
         note ||
           (region === "FR" || !region
-            ? "La NBA réserve cette vidéo aux diffuseurs français (beIN SPORTS, Prime Video) : YouTube ne la montre pas ici."
-            : "La NBA réserve cette vidéo aux chaînes qui ont les droits TV dans ton pays.")
+            ? "La NBA réserve cette vidéo YouTube aux diffuseurs français (beIN SPORTS, Prime Video)."
+            : "La NBA réserve cette vidéo YouTube aux chaînes qui ont les droits TV dans ton pays."),
+        recap?.url ? " Le résumé officiel reste visible sur NBA.com, avec son propre lecteur." : ""
       ),
-      configured === false
-        ? h("p", { class: "yt-hint" }, "Avec une clé YouTube, Parquet cherche tout seul une version française. ", h("a", { href: "#/etat" }, "Ajouter une clé"))
-        : null,
       h(
         "div",
         { class: "yt-blocked-actions" },
-        frSearchUrl ? h("a", { class: "btn primary", href: frSearchUrl, target: "_blank", rel: "noopener" }, "Chercher un résumé en français ↗") : null,
+        recap?.url ? h("a", { class: "btn primary", href: recap.url, target: "_blank", rel: "noopener" }, "Regarder sur NBA.com ↗") : null,
+        frSearchUrl ? h("a", { class: recap?.url ? "btn" : "btn primary", href: frSearchUrl, target: "_blank", rel: "noopener" }, "Chercher un résumé en français ↗") : null,
         url ? h("a", { class: "link", href: url, target: "_blank", rel: "noopener" }, "Essayer sur YouTube") : null
-      )
+      ),
+      configured === false
+        ? h("p", { class: "yt-hint" }, "Avec une clé YouTube, Parquet cherche aussi une version française sur YouTube. ", h("a", { href: "#/etat" }, "Ajouter une clé"))
+        : null
     )
   );
 }

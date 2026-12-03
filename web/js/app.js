@@ -242,8 +242,8 @@ route("/jeux/parcours/([A-Za-z0-9-]{1,24})", mystery.render, "jeux");
 route("/jeux/draft", draftGame.render, "jeux");
 route("/jeux/draft/([A-Za-z0-9-]{1,24})", draftGame.render, "jeux");
 route("/jeux/plus-ou-moins", higherLower.render, "jeux");
-route("/jeu", quiz.renderHome, "jeu");
-route("/jeu/(defi|partie|serie|chrono)", quiz.renderPlay, "jeu");
+route("/jeu", quiz.renderHome, "jeux");
+route("/jeu/(defi|partie|serie|chrono)", quiz.renderPlay, "jeux");
 route("/infos", infos.render, "infos");
 route("/infos/(mouvements)", infos.render, "infos");
 route("/etat", status.render, null);
@@ -260,7 +260,7 @@ initBackNav();
 const outlet = document.getElementById("main");
 
 // Version de l'interface : elle doit correspondre à celle du serveur (parquet/__init__.py).
-const APP_VERSION = "1.42.0";
+const APP_VERSION = "1.42.1";
 document.documentElement.dataset.version = APP_VERSION;
 
 // Compare deux numéros de version (1.5.0 < 1.12.0).
