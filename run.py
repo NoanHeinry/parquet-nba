@@ -38,7 +38,7 @@ except ImportError:
         "ou tape : python -m pip install -r requirements.txt"
     )
 
-from parquet import __version__, access, nba, photos, settings
+from parquet import __version__, access, nba, photos, pronos, settings
 from parquet.cache import Cache
 from parquet.server import make_server
 
@@ -141,6 +141,7 @@ def main() -> int:
     nba.init(cache)
     settings.init(APP_DIR / "data" / "settings.json")
     photos.init(APP_DIR / "data" / ("demo-photos" if args.demo else "photos"))
+    pronos.init(APP_DIR / "data" / ("demo" if args.demo else "") / "pronos.json")
 
     if args.diagnostic:
         return run_diagnostic()

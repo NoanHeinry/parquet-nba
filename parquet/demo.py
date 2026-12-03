@@ -21,6 +21,8 @@ from .net import NotAvailable, SourceError
 
 TEAMS = teams_meta.TEAMS
 TODAY = "2026-10-14"
+# Heure figée de la démo : pendant le 3e quart-temps de Denver - Phoenix.
+NOW_UTC = "2026-10-14T23:50:00"
 STAR, STAR2 = 1790001, 1790002
 
 

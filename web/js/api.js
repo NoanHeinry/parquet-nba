@@ -50,3 +50,21 @@ export function forget(key) {
 export function appStatus() {
   return once("status", async () => (await api("/status")).data);
 }
+
+// Envoi au serveur (pronostics…) : même format de réponse que api().
+export async function apiPost(path, body) {
+  let res;
+  try {
+    res = await fetch(`/api${path}`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw new ApiError("Le serveur Parquet ne répond plus.");
+  }
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    throw new ApiError(`Réponse illisible du serveur (code ${res.status}).`, res.status);
+  }
+  if (!res.ok) throw new ApiError(data?.error || `Erreur ${res.status}`, res.status);
+  return data;
+}

@@ -58,8 +58,9 @@ const GROUPS = [
     ],
   },
   {
-    title: "Et aussi",
+    title: "Jeux et infos",
     items: [
+      ["#/pronos", "Pronostics", "Les matchs de la nuit, tes points"],
       ["#/jeu", "Qui est-ce ?", "Le jeu des silhouettes"],
       ["#/infos", "Infos", "Blessures et transactions"],
     ],

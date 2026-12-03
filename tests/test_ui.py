@@ -20,7 +20,7 @@ try:
 except ImportError:  # pragma: no cover - dépend de l'environnement
     sync_playwright = None
 
-from parquet import demo, nba, net, photos
+from parquet import demo, nba, net, photos, pronos
 from parquet.cache import Cache
 from parquet.server import make_server
 from tests.test_extras import tiny_png
@@ -45,6 +45,7 @@ class InterfaceTests(unittest.TestCase):
         demo.install()
         nba.init(Cache(Path(cls.tmp.name) / "ui.sqlite3"))
         photos.init(Path(cls.tmp.name) / "photos")
+        pronos.init(Path(cls.tmp.name) / "pronos.json")
         cls.server = make_server("127.0.0.1", 0)
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}/"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -282,6 +283,30 @@ class InterfaceTests(unittest.TestCase):
         self.page.click('[role="tab"][data-tab="videos"]')
         self.page.wait_for_selector(".video-main .yt-blocked")
         self.assertEqual(self.page.locator(".video-main .yt-lite").count(), 0)
+
+    def test_pronostics_pick_margin_lock_and_summary(self):
+        """Pronostics : choisir un vainqueur et l'écart avant le coup d'envoi, retrouvés après rechargement."""
+        self.open("#/pronos")
+        self.page.wait_for_selector(".pr-game")
+        # Match terminé ou en cours : verrouillé.
+        self.assertTrue(self.page.locator(".pr-game.is-locked .pr-team").first.is_disabled())
+        card = self.page.locator(".pr-game.is-open").first
+        card.locator(".pr-team").nth(1).click()
+        card.locator(".pr-margins .chip").nth(2).click()
+        self.page.wait_for_timeout(500)
+        self.assertEqual(card.locator(".pr-team.is-picked").count(), 1)
+        self.page.reload()
+        self.page.wait_for_selector(".pr-game.has-pick")
+        card = self.page.locator(".pr-game.is-open").first
+        self.assertEqual(card.locator(".pr-team").nth(1).get_attribute("aria-pressed"), "true")
+        self.assertEqual(card.locator(".pr-margins .chip").nth(2).get_attribute("aria-pressed"), "true")
+        self.page.wait_for_selector(".pr-summary")
+        self.assertIn("attend son résultat", self.page.inner_text(".pr-sum-sec"))
+        # Retirer le pronostic : on touche à nouveau l'équipe choisie.
+        card.locator(".pr-team").nth(1).click()
+        self.page.wait_for_timeout(400)
+        self.assertEqual(self.page.locator(".pr-game.has-pick").count(), 0)
+        self.assertEqual(self.errors, [])
 
     def test_game_page_tabs_and_flow_chart(self):
         self.open("#/match/0012600050")

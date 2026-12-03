@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
-from . import __version__, access, extras, history, nba, net, photos, player_news, player_season, season, settings, teams_meta, teamstats, verify
+from . import __version__, access, extras, history, nba, net, photos, player_news, player_season, pronos, season, settings, teams_meta, teamstats, verify
 from .net import SourceError
 
 WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
@@ -167,6 +167,20 @@ def api_transactions(q):
         team_id=_int_param(q, "team"), player_id=_int_param(q, "player"), kind=kind,
         days=120 if days is None else days, limit=min(_int_param(q, "limit") or 300, 2000),
     )
+
+
+@route(r"/api/pronos")
+def api_pronos(q):
+    day = q.get("date") or None
+    if day and not pronos.DAY.match(day):
+        day = None
+    return pronos.day_view(day)
+
+
+@route(r"/api/pronos/bilan")
+def api_pronos_summary(q):
+    season = q.get("saison") or None
+    return _no_meta(pronos.summary(season if season and nba.valid_season(season) else None))
 
 
 @route(r"/api/settings")
@@ -464,6 +478,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/video/bloquee":
             self._video_blocked()
             return
+        if path == "/api/pronos":
+            self._prono()
+            return
         if path != "/api/settings/youtube":
             self._json(404, {"error": "Adresse d'API inconnue"})
             return
@@ -491,6 +508,29 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500, {"error": f"Impossible d'enregistrer la clé ({exc.__class__.__name__})"})
             return
         self._json(200, {"data": {"youtube": settings.youtube_status()}, "meta": {}})
+
+    def _prono(self) -> None:
+        """POST /api/pronos {"gameId", "date", "team" (ou null pour retirer), "margin"}."""
+        if not self._same_origin():
+            self._json(403, {"error": "Requête refusée"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(min(length, 2048)) or b"{}") if 0 < length <= 2048 else {}
+            team = body.get("team")
+            team = int(team) if team is not None else None
+            margin = body.get("margin") or None
+            result = pronos.save_pick(str(body.get("gameId") or ""), str(body.get("date") or ""), team, margin)
+        except (ValueError, TypeError, AttributeError) as exc:
+            self._json(400, {"error": str(exc) if isinstance(exc, ValueError) and str(exc).endswith(".") else "Requête illisible"})
+            return
+        except SourceError as exc:
+            self._json(502, {"error": f"Programme du jour indisponible ({exc})"})
+            return
+        except (OSError, RuntimeError) as exc:
+            self._json(500, {"error": f"Impossible d'enregistrer le pronostic ({exc.__class__.__name__})"})
+            return
+        self._json(200, {"data": result, "meta": {}})
 
     def _video_blocked(self) -> None:
         """POST /api/video/bloquee {"videoId"} : le lecteur YouTube a refusé la vidéo dans ce pays."""

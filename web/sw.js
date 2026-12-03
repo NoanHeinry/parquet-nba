@@ -6,7 +6,7 @@
 // navigateur, ni dans celui d'un intermédiaire comme Cloudflare) : une mise à jour du code est
 // donc visible dès le rechargement suivant, sans mélange de versions.
 
-const VERSION = "1.39.0";
+const VERSION = "1.40.0";
 const STATIC_CACHE = `parquet-static-${VERSION}`;
 const API_CACHE = `parquet-api-${VERSION}`;
 const API_CACHE_MAX = 150;
@@ -70,6 +70,7 @@ const STATIC_ASSETS = [
   "./js/views/infos.js",
   "./js/views/draft.js",
   "./js/views/quiz.js",
+  "./js/views/pronos.js",
   "./js/views/race.js",
   "./js/views/awards.js",
   "./js/views/palmares.js",
