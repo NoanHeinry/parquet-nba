@@ -389,8 +389,21 @@ class InterfaceTests(unittest.TestCase):
         self.page.get_by_role("button", name="Recommencer en Expert").click()
         self.assertIn("9 essais restants", self.page.inner_text(".gr-status"))
         self.assertNotIn("indice", self.page.inner_text(".gr-status"))
+        self.assertNotIn("null", self.page.inner_text(".gr-status"))
+        # Abandon en Expert : la grille se remplit des réponses les plus évidentes, toutes différentes.
+        self.page.locator("button.gr-cell").first.click()
+        self.page.fill(".gm-input", names[good])
+        self.page.wait_for_selector(".gm-suggest li")
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_selector(".gr-cell.is-ok")
+        self.page.get_by_role("button", name="Abandonner et voir les réponses").click()
+        self.page.wait_for_selector(".gr-end")
+        self.assertEqual(self.page.locator(".gr-cell.is-ok").count(), 1)
+        self.assertEqual(self.page.locator(".gr-cell.is-answer").count(), 8)
+        hrefs = [a.get_attribute("href") for a in self.page.locator("a.gr-cell").all()]
+        self.assertEqual(len(set(hrefs)), 9, "un joueur différent par case")
         # Partie libre : une autre grille, vierge.
-        self.page.get_by_role("link", name="Partie libre").click()
+        self.page.get_by_role("link", name="Nouvelle grille").click()
         self.page.wait_for_function("/libre/i.test(document.querySelector('.poster')?.textContent || '')")
         self.assertEqual(self.page.locator(".gr-cell.is-ok").count(), 0)
 

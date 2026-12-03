@@ -16751,3 +16751,25 @@ a.rs-row:hover .rs-who b {
 .gr-legend {
   margin: 0 0 6px;
 }
+
+/* Fin de partie : réponse montrée dans une case pas trouvée */
+.gr-cell.is-answer {
+  border-style: dashed;
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.gr-cell.is-answer img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  filter: grayscale(1);
+  opacity: 0.75;
+}
+
+.gr-cell.is-answer .gr-rare {
+  background: rgba(60, 60, 60, 0.85);
+}

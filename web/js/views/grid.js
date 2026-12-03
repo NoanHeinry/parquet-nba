@@ -209,14 +209,21 @@ export async function render(ctx) {
       return sum + originality(g.cells[i][j], state.cells[k]);
     }, 0);
     const orig = found.length ? Math.round(score / found.length) : 0;
-    status.replaceChildren(
+    status.replaceChildren(...[
       h("span", null, h("b", { class: "num" }, `${found.length}/9`), " trouvées"),
       Number.isFinite(mode().guesses)
         ? h("span", null, h("b", { class: "num" }, triesLeft()), triesLeft() > 1 ? " essais restants" : " essai restant")
         : h("span", null, h("b", { class: "num" }, state.misses), state.misses > 1 ? " erreurs" : " erreur"),
       mode().hints > 0 ? h("span", null, h("b", { class: "num" }, state.hintsUsed), state.hintsUsed > 1 ? " indices pris" : " indice pris") : null,
-      h("span", null, "Originalité ", h("b", { class: "num" }, orig))
-    );
+      h("span", null, "Originalité ", h("b", { class: "num" }, orig)),
+    ].filter(Boolean));
+    // Partie finie : chaque case vide montre la réponse la plus évidente (un joueur différent par case).
+    const shown = new Set(Object.values(state.cells));
+    const answerFor = (answers) => {
+      const a = answers.find((x) => !shown.has(x[0]) && byId.has(x[0])) || answers.find((x) => !shown.has(x[0]));
+      if (a) shown.add(a[0]);
+      return a ? a[0] : null;
+    };
     const cells = [h("div", { class: "gr-corner" })];
     g.cols.forEach((c) => cells.push(header(c)));
     g.rows.forEach((r, i) => {
@@ -233,6 +240,17 @@ export async function render(ctx) {
               headshot(pid, { alt: "" }),
               h("span", { class: "gr-name" }, name(pid)),
               h("small", { class: "gr-rare" }, state.revealed[k] ? "Révélée" : `${originality(answers, pid)} % original`)
+            )
+          );
+        } else if (over() && answerFor(answers) !== null) {
+          const ans = [...shown].at(-1);
+          cells.push(
+            h(
+              "a",
+              { class: "gr-cell is-answer", href: `#/joueur/${ans}`, title: `Réponse possible : ${name(ans)} (${answers.length} réponses en tout)` },
+              headshot(ans, { alt: "" }),
+              h("span", { class: "gr-name" }, name(ans)),
+              h("small", { class: "gr-rare" }, "Réponse")
             )
           );
         } else {
@@ -282,7 +300,7 @@ export async function render(ctx) {
       });
       after.append(
         h("p", { class: "gr-end" }, found.length === 9 ? "Grille complète, bravo !" : filled() === 9 ? `Grille finie : ${found.length} trouvée${found.length > 1 ? "s" : ""}, ${9 - found.length} révélée${9 - found.length > 1 ? "s" : ""}.` : `Terminé : ${found.length} case${found.length > 1 ? "s" : ""} sur 9.`),
-        h("p", { class: "gr-legend note" }, "🟩 trouvée · 🟦 trouvée avec indice · 🟨 révélée · ⬜ vide"),
+        h("p", { class: "gr-legend note" }, "🟩 trouvée · 🟦 trouvée avec indice · 🟨 révélée · ⬜ pas trouvée (la grille montre alors la réponse la plus évidente, en gris)"),
         h("div", { class: "gr-actions" }, shareBtn, answersBtn, h("a", { class: "btn", href: `#/jeux/grille/${randomSeed()}` }, "Nouvelle grille"))
       );
     } else {
