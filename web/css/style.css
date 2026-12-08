@@ -16773,3 +16773,82 @@ a.rs-row:hover .rs-who b {
 .gr-cell.is-answer .gr-rare {
   background: rgba(60, 60, 60, 0.85);
 }
+
+/* 7.0 Blessures : nature, retour estimé, dernier point médical (RotoWire via ESPN) */
+.inj-banner {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.inj-banner-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.inj-banner-top .link {
+  margin-left: auto;
+}
+
+.inj-details {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.inj-details p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.inj-what small {
+  color: var(--muted);
+}
+
+.inj-return {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.inj-fr {
+  color: var(--text-2);
+}
+
+.inj-en summary,
+.inf-more summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.inj-en p {
+  margin-top: 4px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  font-style: italic;
+}
+
+.inj-more {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--accent);
+}
+
+.inf-more {
+  margin-top: 4px;
+}
+
+.inf-more[open] .inj-details {
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-radius: 8px;
+}
+
+.mp-return {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--accent);
+}

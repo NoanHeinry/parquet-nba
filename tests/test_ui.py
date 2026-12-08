@@ -449,6 +449,33 @@ class InterfaceTests(unittest.TestCase):
         self.assertGreater(self.page.locator(".rr-proj").count(), 10)
         self.assertEqual(self.errors, [])
 
+    def test_injury_details_everywhere(self):
+        """Blessures : nature, retour estimé et dernier point médical sur la fiche, la page Infos et l'équipe."""
+        all_ = self.get_json("/api/injuries/all")
+        self.assertTrue(all_["available"])
+        first = all_["teams"][0]["players"][0]
+        self.open(f"#/joueur/{first['id']}")
+        self.page.wait_for_selector(".inj-banner .inj-details")
+        banner = self.page.inner_text(".inj-banner")
+        self.assertIn("Retour estimé", banner)
+        self.assertIn("RotoWire", banner)
+        self.page.click(".inj-en summary")
+        self.assertTrue(self.page.locator(".inj-en p[lang=en]").first.is_visible())
+        # Infos : la liste de tous les blessés, détails dépliables.
+        self.open("#/infos")
+        self.page.wait_for_selector(".inj-game")
+        self.page.get_by_role("button", name="Tous les blessés (retour estimé)").click()
+        self.page.wait_for_selector(".inf-row")
+        self.assertEqual(self.page.locator(".inf-row").count(), all_["count"])
+        self.page.locator(".inf-more summary").first.click()
+        self.assertEqual(self.page.locator(".inf-more[open] .inj-return").count(), 0, "date de retour pas répétée")
+        # Équipe : l'infirmerie.
+        self.open(f"#/equipe/{all_['teams'][0]['id']}")
+        self.page.click('[role="tab"][data-tab="news"]')
+        self.page.wait_for_selector(".inf-row")
+        self.assertIn("Infirmerie", self.page.inner_text(".team-page, main") if self.page.locator(".team-page").count() else self.page.inner_text("main"))
+        self.assertEqual(self.errors, [])
+
     def test_game_page_tabs_and_flow_chart(self):
         self.open("#/match/0012600050")
         self.page.wait_for_selector(".flow-chart")

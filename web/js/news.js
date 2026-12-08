@@ -11,6 +11,56 @@ export function statusBadge(p) {
   return h("span", { class: `inj-status ${LEVEL_CLASS[p.level] || "other"}`, title: p.status }, p.statusFr || p.status);
 }
 
+// --- Détails d'une blessure (ESPN, d'après RotoWire) : retour estimé, commentaire -----------
+
+function daysUntil(iso) {
+  const target = new Date(`${iso}T12:00:00`);
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  return Math.round((target - now) / 86400000);
+}
+
+// « Retour estimé : mer. 17 déc. (dans 9 jours) ».
+export function returnText(d) {
+  if (!d?.returnDate) return "";
+  const n = daysUntil(d.returnDate);
+  const day = new Date(`${d.returnDate}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short", year: n > 300 ? "numeric" : undefined });
+  if (n < 0) return `Retour estimé au ${day} (date dépassée, à confirmer)`;
+  if (n === 0) return "Retour estimé : aujourd'hui";
+  if (n === 1) return "Retour estimé : demain";
+  const span = n >= 60 ? `dans environ ${Math.round(n / 30)} mois` : n >= 14 ? `dans environ ${Math.round(n / 7)} semaines` : `dans ${n} jours`;
+  return `Retour estimé : ${day} (${span})`;
+}
+
+// Bloc complet : nature de la blessure, retour estimé, ce qu'on sait en français, et le
+// commentaire d'origine (anglais) à déplier. compact : une seule ligne (listes).
+export function injuryDetails(d, { compact = false, showInjury = true, showReturn = true } = {}) {
+  if (!d) return null;
+  const ret = returnText(d);
+  if (compact) {
+    const bits = [ret, d.commentFr].filter(Boolean).join(" · ");
+    return bits ? h("span", { class: "inj-more" }, bits) : null;
+  }
+  const updated = d.updated ? new Date(`${d.updated}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) : "";
+  return h(
+    "div",
+    { class: "inj-details" },
+    showInjury && d.injury ? h("p", { class: "inj-what" }, h("b", null, d.injury), d.injuryEn ? h("small", { lang: "en" }, ` (${d.injuryEn})`) : null) : null,
+    ret && showReturn ? h("p", { class: "inj-return" }, ret) : null,
+    d.commentFr ? h("p", { class: "inj-fr" }, d.commentFr) : null,
+    d.comment || d.long
+      ? h(
+          "details",
+          { class: "inj-en" },
+          h("summary", null, "Le dernier point médical (en anglais)"),
+          d.comment ? h("p", { lang: "en" }, d.comment) : null,
+          d.long ? h("p", { lang: "en" }, d.long) : null
+        )
+      : null,
+    h("p", { class: "note" }, [updated ? `Mis à jour le ${updated}` : "", `source : ${d.source || "RotoWire"}`, "date de retour indicative"].filter(Boolean).join(" · "))
+  );
+}
+
 export function injuryRow(p, { showTeam = null } = {}) {
   const name = p.id ? h("a", { class: "link", href: `#/joueur/${p.id}` }, p.name) : h("span", null, p.name);
   return h(
@@ -23,8 +73,30 @@ export function injuryRow(p, { showTeam = null } = {}) {
       showTeam ? teamLogo(showTeam, 18) : null,
       name
     ),
-    h("span", { class: "inj-why", title: p.reasonFr ? p.reason : null, lang: p.reasonFr ? null : "en" }, p.reasonFr || p.reason)
+    h(
+      "span",
+      { class: "inj-why", title: p.reasonFr ? p.reason : null, lang: p.reasonFr ? null : "en" },
+      p.reasonFr || p.reason,
+      injuryDetails(p.details, { compact: true })
+    )
   );
+}
+
+// Un blessé de la liste complète (ESPN) : nom, statut, blessure, puis les détails dépliables.
+export function infirmaryRow(d, { showTeam = false } = {}) {
+  const name = h("a", { class: "link", href: `#/joueur/${d.id}` }, d.name);
+  const more = h("details", { class: "inf-more" }, h("summary", null, "Détails"), injuryDetails(d, { showInjury: false, showReturn: false }));
+  return h(
+    "li",
+    { class: "inj-row inf-row" },
+    statusBadge(d),
+    h("span", { class: "inj-who" }, showTeam ? teamLogo(d.teamId, 18) : null, name),
+    h("span", { class: "inj-why" }, d.injury || "Blessure non précisée", returnText(d) ? h("span", { class: "inj-more" }, returnText(d)) : null, more)
+  );
+}
+
+export function infirmaryList(players, opts = {}) {
+  return h("ul", { class: "inj-list" }, players.map((d) => infirmaryRow(d, opts)));
 }
 
 export function injuryTeamBlock(t) {

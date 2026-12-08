@@ -228,6 +228,11 @@ def youtube_json(url: str, params: dict | None = None) -> Any:
     return _get(url, params, {"User-Agent": USER_AGENT, "Accept": "application/json"}, (6, 12), "YouTube")
 
 
+def espn_json(url: str) -> Any:
+    """API publique d'ESPN (détails des blessures, d'après RotoWire)."""
+    return _get(url, None, {"User-Agent": USER_AGENT, "Accept": "application/json"}, (6, 15), "ESPN")
+
+
 def wiki_json(url: str, params: dict) -> Any:
     return _get(url, params, WIKI_HEADERS, (6, 12), "Wikipédia")
 

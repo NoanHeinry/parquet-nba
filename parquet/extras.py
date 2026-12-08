@@ -1041,7 +1041,150 @@ def injuries_for(team_id: int | None = None, game_id: str | None = None) -> tupl
     if team_id:
         games = [{**g, "teams": [t for t in g["teams"] if t["id"] == team_id]} for g in games]
         games = [g for g in games if g["teams"]]
-    return {**data, "games": games}, meta
+    return _with_details({**data, "games": games}), meta
+
+
+# ---------------------------------------------------------------------------
+# Détails des blessures : nature, commentaire du staff, date de retour estimée
+# ---------------------------------------------------------------------------
+# Le rapport officiel dit seulement « forfait, cheville gauche » pour le prochain match. ESPN publie,
+# d'après RotoWire, la liste de tous les blessés de chaque équipe avec la nature de la blessure, le
+# dernier commentaire (en anglais) et une date de retour estimée.
+
+ESPN_INJURIES = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries"
+ESPN_STATUS = {
+    "out": ("Forfait", 0), "out for season": ("Forfait pour la saison", 0), "suspension": ("Suspendu", 0), "suspended": ("Suspendu", 0),
+    "doubtful": ("Peu probable", 1), "questionable": ("Incertain", 2), "day-to-day": ("Au jour le jour", 2), "probable": ("Probable", 3),
+}
+WORD_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "a": 1, "a couple": 2, "a few": 3}
+UNITS_FR = {"day": ("jour", "jours"), "week": ("semaine", "semaines"), "month": ("mois", "mois")}
+
+
+def _num_word(w: str) -> int | None:
+    w = (w or "").lower().strip()
+    if w.isdigit():
+        return int(w)
+    return WORD_NUMBERS.get(w)
+
+
+def comment_fr(text: str) -> str:
+    """Les informations sûres d'un commentaire RotoWire, en français (le texte anglais reste consultable)."""
+    t = (text or "").lower()
+    out = []
+    if re.search(r"(out for the (rest of the |remainder of the )?season|season[- ]ending|for the remainder of the season|rest of the season)", t):
+        out.append("Saison terminée.")
+    if "underwent surgery" in t or "had surgery" in t:
+        out.append("Il a été opéré.")
+    elif re.search(r"(will|is set to|to) undergo surgery", t):
+        out.append("Il doit être opéré.")
+    m = re.search(r"re-?evaluated (?:again )?in (?:about |approximately |roughly |another |around )?(\w+(?: couple| few)?)(?:(?:\s*-?\s*(?:to|or)\s*-?\s*|\s*-\s*)(\w+))?[ -](day|week|month)s?", t)
+    if m:
+        a, b, unit = _num_word(m.group(1)), _num_word(m.group(2)) if m.group(2) else None, m.group(3)
+        if a:
+            n = b or a
+            word = UNITS_FR[unit][1 if n > 1 else 0]
+            out.append(f"Sera réévalué dans {a}{f' à {b}' if b else ''} {word}.")
+    if "out indefinitely" in t or "indefinitely" in t:
+        out.append("Absent pour une durée indéterminée.")
+    if "game-time decision" in t:
+        out.append("Décision au dernier moment.")
+    if re.search(r"\bday-to-day\b", t) and not out:
+        out.append("Au jour le jour.")
+    m = re.search(r"(?:expected to|will) (?:miss|be sidelined for) (?:at least |about |approximately |roughly )?(\w+)(?:(?:\s*-?\s*(?:to|or)\s*-?\s*|\s*-\s*)(\w+))?[ -](day|week|month)s?", t)
+    if m and _num_word(m.group(1)):
+        a, b = _num_word(m.group(1)), _num_word(m.group(2)) if m.group(2) else None
+        n = b or a
+        out.append(f"Absence prévue : {a}{f' à {b}' if b else ''} {UNITS_FR[m.group(3)][1 if n > 1 else 0]}.")
+    return " ".join(dict.fromkeys(out))
+
+
+def _injury_label(details: dict) -> tuple[str, str]:
+    """« Left Shoulder Sprain » → (« Épaule gauche : entorse », l'anglais)."""
+    side = (details.get("side") or "").strip()
+    part = (details.get("type") or "").strip()
+    kind = (details.get("detail") or "").strip()
+    if side.lower() in ("not specified", "unknown"):
+        side = ""
+    en = " ".join(x for x in (side, part, kind) if x and x.lower() not in ("not specified", "other"))
+    if not en:
+        return "", ""
+    return injury_fr(en) or "", en
+
+
+def _espn_date(text: str) -> str:
+    return (text or "")[:10] if re.match(r"\d{4}-\d{2}-\d{2}", text or "") else ""
+
+
+def parse_espn_injuries(payload: dict, lookup: dict) -> dict[str, dict]:
+    """{identifiant NBA du joueur (texte): détails}. Les joueurs que l'index ne connaît pas sont ignorés."""
+    out: dict[str, dict] = {}
+    for team in (payload or {}).get("injuries") or []:
+        meta = _team_by_name(team.get("displayName") or "")
+        for e in team.get("injuries") or []:
+            athlete = e.get("athlete") or {}
+            name = athlete.get("displayName") or ""
+            key = norm_name(name)
+            found = lookup.get(key) or lookup.get(_without_suffix(key))
+            if not found:
+                continue
+            details = e.get("details") or {}
+            status_raw = (e.get("status") or details.get("fantasyStatus", {}).get("description") or "").strip()
+            status_fr, level = ESPN_STATUS.get(status_raw.lower(), (status_raw, 5))
+            label_fr, label_en = _injury_label(details)
+            short = (e.get("shortComment") or "").strip()
+            long = (e.get("longComment") or "").strip()
+            out[str(found[0])] = {
+                "id": found[0], "name": name, "teamId": meta["id"] if meta else found[1],
+                "status": status_raw, "statusFr": status_fr, "level": level,
+                "updated": _espn_date(e.get("date") or ""),
+                "returnDate": _espn_date(details.get("returnDate") or ""),
+                "injury": label_fr or label_en, "injuryEn": label_en if label_fr else "",
+                "commentFr": comment_fr(f"{short} {long}"),
+                "comment": short, "long": long if long != short else "",
+                "source": "RotoWire (via ESPN)",
+            }
+    return out
+
+
+def injury_details() -> dict[str, dict]:
+    """Détails de tous les blessés de la ligue, gardés 30 minutes. Vide si ESPN ne répond pas."""
+    def fetch() -> dict:
+        return parse_espn_injuries(net.espn_json(ESPN_INJURIES), _player_lookup())
+
+    try:
+        data, _ = nba._cache().get("injuries:espn", 30 * 60, fetch)
+    except SourceError:
+        return {}
+    return data
+
+
+def _with_details(data: dict) -> dict:
+    details = injury_details()
+    games = []
+    for g in data["games"]:
+        teams = []
+        for t in g["teams"]:
+            players = [{**p, "details": details.get(str(p.get("id")))} if p.get("id") else p for p in t["players"]]
+            teams.append({**t, "players": players})
+        games.append({**g, "teams": teams})
+    return {**data, "games": games}
+
+
+def all_injuries(team_id: int | None = None) -> dict:
+    """Tous les blessés (ESPN), par équipe : y compris ceux absents pour longtemps, hors du rapport du jour."""
+    details = injury_details()
+    teams: dict[int, list] = {}
+    for d in details.values():
+        if team_id and d.get("teamId") != team_id:
+            continue
+        teams.setdefault(d.get("teamId") or 0, []).append(d)
+    out = []
+    for tid, players in teams.items():
+        players.sort(key=lambda d: (d["level"], d.get("returnDate") or "9999", d["name"]))
+        meta = teams_meta.team(tid) if tid else None
+        out.append({"id": tid, "name": meta["fullName"] if meta else "", "tri": meta["tri"] if meta else "", "players": players})
+    out.sort(key=lambda t: t["name"])
+    return {"teams": out, "count": sum(len(t["players"]) for t in out), "available": bool(details), "source": "RotoWire (via ESPN)"}
 
 
 # ---------------------------------------------------------------------------

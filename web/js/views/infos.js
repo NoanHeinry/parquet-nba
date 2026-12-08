@@ -3,7 +3,8 @@
 import { api } from "../api.js";
 import { h } from "../dom.js";
 import { chips, favorites, section, segmented, staleBanner } from "../components.js";
-import { gameInjuries, movesByDay, reportSource } from "../news.js";
+import { gameInjuries, infirmaryList, movesByDay, reportSource } from "../news.js";
+import { teamLogo } from "../components.js";
 import { teams } from "../teams.js";
 import { poster } from "../poster.js";
 
@@ -30,9 +31,63 @@ function teamSelect(value, onChange) {
   return sel;
 }
 
+// Tous les blessés de la ligue (ESPN / RotoWire), par équipe, avec la date de retour estimée.
+function allInjuries(data, mine) {
+  const favs = new Set([...favorites()].map(Number));
+  let list = data.teams.filter((t) => t.id);
+  if (mine) list = list.filter((t) => favs.has(t.id));
+  if (!data.available) return h("p", { class: "note" }, "La liste détaillée des blessés (ESPN) est indisponible pour le moment.");
+  if (!list.length) return h("p", { class: "note" }, mine ? "Aucun blessé chez tes équipes favorites." : "Aucun blessé signalé.");
+  return h(
+    "div",
+    { class: "inj-games" },
+    list.map((t) => h("div", { class: "inj-team" }, h("h4", null, teamLogo(t.id, 22), h("a", { class: "link", href: `#/equipe/${t.id}` }, t.name), h("span", { class: "note" }, ` · ${t.players.length}`)), infirmaryList(t.players)))
+  );
+}
+
 function injuriesView(box, ctx, top) {
   let mine = false;
-  const draw = () =>
+  let view = "report";
+  const viewChips = () =>
+    chips(
+      [
+        { value: "report", label: "Prochains matchs" },
+        { value: "all", label: "Tous les blessés (retour estimé)" },
+      ],
+      view,
+      (v) => {
+        view = v;
+        draw();
+      },
+      "Liste affichée"
+    );
+  const drawAll = () =>
+    section(box, () => api("/injuries/all", { signal: ctx.signal }), ({ data }) => {
+      top.update({ ghost: data.count ? String(data.count) : "" });
+      return [
+        h(
+          "div",
+          { class: "toolbar" },
+          viewChips(),
+          chips(
+            [
+              { value: false, label: "Toutes les équipes" },
+              { value: true, label: "Mes équipes favorites" },
+            ],
+            mine,
+            (v) => {
+              mine = v;
+              draw();
+            },
+            "Équipes affichées"
+          )
+        ),
+        h("p", { class: "note" }, "Tous les joueurs blessés, même sans match prochain : nature de la blessure, dernier point médical et date de retour estimée (RotoWire, via ESPN). Les dates sont indicatives."),
+        allInjuries(data, mine),
+      ];
+    });
+  const draw = () => (view === "all" ? drawAll() : drawReport());
+  const drawReport = () =>
     section(box, () => api("/injuries", { signal: ctx.signal }), ({ data, meta }) => {
       const favs = new Set([...favorites()].map(Number));
       // Le nombre de joueurs annoncés absents ou incertains, en fond de l'en-tête.
@@ -43,6 +98,7 @@ function injuriesView(box, ctx, top) {
       const toolbar = h(
         "div",
         { class: "toolbar" },
+        viewChips(),
         chips(
           [
             { value: false, label: "Tous les matchs" },

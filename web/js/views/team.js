@@ -7,7 +7,7 @@ import { columnChart } from "../charts.js";
 import { favorites, headshot, loading, playerCell, section, segmented, statTable, swapIn, tabs, teamLogo, toggleFavorite, wl } from "../components.js";
 import { team, teamBand, teamColor, teams } from "../teams.js";
 import { iconCalendar, iconStar } from "../icons.js";
-import { injuryRow, movesByDay, reportSource } from "../news.js";
+import { infirmaryList, injuryRow, movesByDay, reportSource } from "../news.js";
 import { poster } from "../poster.js";
 import { openAgenda } from "../agenda.js";
 
@@ -562,9 +562,20 @@ function franchiseView(container, t, ctx) {
 }
 
 function newsView(container, t, ctx) {
+  const infirmary = h("div", { class: "section" });
   const inj = h("div", { class: "section" });
   const moves = h("div", { class: "section" });
-  container.replaceChildren(inj, moves);
+  container.replaceChildren(infirmary, inj, moves);
+  // L'infirmerie : tous les blessés de l'équipe, même sans match prochain, avec la date de retour estimée.
+  section(infirmary, () => api(`/injuries/all?team=${t.id}`, { signal: ctx.signal }), ({ data }) => {
+    const players = data.teams[0]?.players || [];
+    if (!data.available) return null;
+    return [
+      h("h3", { class: "section-title" }, "Infirmerie"),
+      players.length ? infirmaryList(players) : h("p", { class: "note" }, "Aucun blessé signalé : tout l'effectif est disponible."),
+      h("p", { class: "note" }, "Nature des blessures, dernier point médical et date de retour estimée : RotoWire (via ESPN). Les dates sont indicatives."),
+    ];
+  });
   section(inj, () => api(`/injuries?team=${t.id}`, { signal: ctx.signal }), ({ data }) => {
     const head = null;
     if (!data.games.length) {

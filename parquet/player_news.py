@@ -61,6 +61,22 @@ def _item(kind: str, day: str, title: str, text: str = "", game_id: str = "", to
 
 
 def injury_status(player_id: int) -> dict | None:
+    """État de santé : la ligne du rapport officiel (prochain match), complétée par les détails
+    d'ESPN (nature de la blessure, commentaire, date de retour estimée). Un joueur blessé pour
+    longtemps n'est pas dans le rapport du jour s'il n'y a pas de match : ESPN suffit alors."""
+    details = extras.injury_details().get(str(player_id))
+    official = _official_status(player_id)
+    if official:
+        return {**official, "details": details}
+    if details:
+        return {
+            "status": details["status"], "statusFr": details["statusFr"], "level": details["level"],
+            "reason": details["injury"], "gameDate": "", "gameId": "", "matchup": "", "published": "", "details": details,
+        }
+    return None
+
+
+def _official_status(player_id: int) -> dict | None:
     """Ligne du joueur dans le dernier rapport officiel des blessures (prochain match)."""
     try:
         data, _ = extras.injury_report()

@@ -661,3 +661,49 @@ class ServerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InjuryDetailsTests(unittest.TestCase):
+    """Détails des blessures (ESPN / RotoWire) : lecture, traduction, rattachement au joueur."""
+
+    PAYLOAD = {"injuries": [{"displayName": "Atlanta Hawks", "injuries": [
+        {"status": "Out", "date": "2026-12-07T16:08Z", "athlete": {"displayName": "Luguentz Dort"},
+         "shortComment": "Dort (shoulder) will be re-evaluated in 7-to-10 days.", "longComment": "Dort sprained the AC joint in his left shoulder.",
+         "details": {"type": "Shoulder", "location": "Arm", "side": "Left", "detail": "Sprain", "returnDate": "2026-12-17"}},
+        {"status": "Day-To-Day", "date": "2026-12-06T10:00Z", "athlete": {"displayName": "Inconnu Total"}, "details": {}},
+        {"status": "Out", "date": "2026-11-17T21:16Z", "athlete": {"displayName": "Asa Newell"},
+         "shortComment": "Newell underwent surgery and will be re-evaluated in approximately four months.",
+         "details": {"type": "Toe", "side": "Left", "returnDate": "2027-03-17"}},
+    ]}]}
+
+    def test_parse_translate_and_match(self):
+        lookup = {"luguentz dort": (1629652, 1610612760), "asa newell": (1642851, 1610612737)}
+        out = extras.parse_espn_injuries(self.PAYLOAD, lookup)
+        self.assertEqual(set(out), {"1629652", "1642851"}, "joueur inconnu de l'index ignoré")
+        dort = out["1629652"]
+        self.assertEqual(dort["teamId"], 1610612737, "équipe d'après ESPN (la plus récente)")
+        self.assertEqual((dort["statusFr"], dort["level"]), ("Forfait", 0))
+        self.assertEqual(dort["injury"], "Épaule gauche : entorse")
+        self.assertEqual(dort["returnDate"], "2026-12-17")
+        self.assertEqual(dort["commentFr"], "Sera réévalué dans 7 à 10 jours.")
+        self.assertEqual(dort["updated"], "2026-12-07")
+        newell = out["1642851"]
+        self.assertEqual(newell["injury"], "Orteil gauche")
+        self.assertEqual(newell["commentFr"], "Il a été opéré. Sera réévalué dans 4 mois.")
+
+    def test_comment_fr_patterns(self):
+        self.assertEqual(extras.comment_fr("Tatum (Achilles) is out for the season."), "Saison terminée.")
+        self.assertEqual(extras.comment_fr("He is expected to miss two to three weeks."), "Absence prévue : 2 à 3 semaines.")
+        self.assertEqual(extras.comment_fr("X (ankle) is day-to-day."), "Au jour le jour.")
+        self.assertEqual(extras.comment_fr("Y will be a game-time decision."), "Décision au dernier moment.")
+        self.assertEqual(extras.comment_fr("Nothing useful here."), "")
+
+    def test_player_status_without_official_report(self):
+        from parquet import player_news
+
+        detail = {"id": 7, "name": "X", "teamId": 1, "status": "Out", "statusFr": "Forfait", "level": 0, "injury": "Genou droit : déchirure", "returnDate": "2027-03-01"}
+        with mock.patch.object(extras, "injury_details", return_value={"7": detail}), mock.patch.object(player_news, "_official_status", return_value=None):
+            st = player_news.injury_status(7)
+        self.assertEqual((st["statusFr"], st["reason"], st["details"]["returnDate"]), ("Forfait", "Genou droit : déchirure", "2027-03-01"))
+        with mock.patch.object(extras, "injury_details", return_value={}), mock.patch.object(player_news, "_official_status", return_value=None):
+            self.assertIsNone(player_news.injury_status(7))

@@ -7,7 +7,7 @@ import { favoritePlayers, headshot, teamLogo, toggleFavoritePlayer } from "../co
 import { team, teamColor } from "../teams.js";
 import { iconStar } from "../icons.js";
 import { poster } from "../poster.js";
-import { statusBadge } from "../news.js";
+import { returnText, statusBadge } from "../news.js";
 
 const FORM_GAMES = 5;
 
@@ -148,7 +148,12 @@ async function addNews(el, id, signal) {
   } catch {
     return;
   }
-  if (data.status) el.querySelector(".mp-id")?.append(h("p", { class: "mp-status" }, statusBadge(data.status), data.status.reason ? h("span", null, data.status.reason) : null));
+  if (data.status) {
+    const ret = returnText(data.status.details);
+    el.querySelector(".mp-id")?.append(
+      ...[h("p", { class: "mp-status" }, statusBadge(data.status), data.status.reason ? h("span", null, data.status.reason) : null), ret ? h("p", { class: "mp-return" }, ret) : null].filter(Boolean)
+    );
+  }
   const top = data.items.find((i) => i.kind !== "transaction" || data.items.length === 1);
   if (top) {
     el.querySelector(".mp-body")?.prepend(

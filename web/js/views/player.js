@@ -10,7 +10,7 @@ import { hasCustomPhoto, silhouetteUrl, team, teamBand, teamByTri } from "../tea
 import { photoButtons } from "../photo-edit.js";
 import { trophyIcon } from "../trophies.js";
 import { iconScale, iconStar } from "../icons.js";
-import { moveRow, statusBadge } from "../news.js";
+import { injuryDetails, moveRow, statusBadge } from "../news.js";
 import { poster } from "../poster.js";
 
 // ---------------------------------------------------------------- palmarès
@@ -602,13 +602,26 @@ export async function render(ctx) {
       const st = data.status;
       if (st) {
         const opp = (st.matchup || "").split("@").find((x) => x && x !== info.teamTri) || "";
+        const d = st.details;
         injury.replaceChildren(
           h(
             "div",
             { class: "inj-banner" },
-            statusBadge(st),
-            h("span", null, st.reason || "Raison non précisée", opp ? ` pour le match contre ${opp}` : "", st.gameDate ? ` (${f.dayShort(st.gameDate)})` : "", "."),
-            h("a", { class: "link", href: "#/infos" }, "Rapport des blessures")
+            h(
+              "div",
+              { class: "inj-banner-top" },
+              statusBadge(st),
+              h(
+                "span",
+                null,
+                st.reason || d?.injury || "Raison non précisée",
+                opp ? ` pour le match contre ${opp}` : "",
+                st.gameDate ? ` (${f.dayShort(st.gameDate)})` : "",
+                "."
+              ),
+              h("a", { class: "link", href: "#/infos" }, "Toutes les blessures")
+            ),
+            injuryDetails(d, { showInjury: Boolean(d?.injury && d.injury !== st.reason) })
           )
         );
       }

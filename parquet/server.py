@@ -154,6 +154,11 @@ def _int_param(q: dict, name: str) -> int | None:
     return int(value) if value.isdigit() else None
 
 
+@route(r"/api/injuries/all")
+def api_injuries_all(q):
+    return _no_meta(extras.all_injuries(_int_param(q, "team")))
+
+
 @route(r"/api/injuries")
 def api_injuries(q):
     game = q.get("game") if re.fullmatch(r"\d{10}", q.get("game") or "") else None

@@ -1213,6 +1213,43 @@ def injury_report_games() -> list[dict]:
     return out
 
 
+ESPN_CASES = [
+    ("Out", "Ankle", "Sprain", "Left", 9, "{n} (ankle) will be re-evaluated in 7-to-10 days after spraining his left ankle.", ""),
+    ("Day-To-Day", "Hamstring", "Strain", "Right", 2, "{n} (hamstring) is day-to-day.", "{n} tweaked his right hamstring in practice."),
+    ("Out", "Knee", "Tear", "Right", 160, "{n} (knee) underwent surgery and is out for the season.", "{n} tore his right ACL and had surgery."),
+    ("Out", "Back", "Spasms", "", 4, "{n} (back) is expected to miss one to two weeks.", ""),
+    ("Out", "Toe", "", "Left", 100, "{n} (toe) will be re-evaluated in approximately four months.", "{n} underwent surgery to repair a plantar plate tear in his left great toe."),
+]
+
+
+def espn_injuries() -> dict:
+    """Liste ESPN fictive : les blessés du rapport du jour, plus quelques absents de longue durée."""
+    by_team: dict[int, list] = {}
+    r = rng("espn")
+    picked = []
+    for tid, roster in ROSTERS.items():
+        if r.random() < 0.5:
+            picked.append((tid, r.choice(roster[2:12])))
+    for g in injury_report_games():
+        for t in g["teams"]:
+            meta = next(x for x in TEAMS if f"{x['city']} {x['name']}" == t["name"])
+            for p in t["players"]:
+                picked.append((meta["id"], next((x for x in ROSTERS[meta["id"]] if x["name"] == p["name"]), None)))
+    today = date.fromisoformat(TODAY)
+    for tid, p in picked:
+        if not p:
+            continue
+        status, part, detail, side, days, short, long = ESPN_CASES[r.randrange(len(ESPN_CASES))]
+        meta = teams_meta.team(tid)
+        by_team.setdefault(tid, []).append({
+            "status": status, "date": f"{(today - timedelta(days=r.randint(0, 6))).isoformat()}T16:00Z",
+            "athlete": {"displayName": p["name"]},
+            "shortComment": short.format(n=p["name"].split()[-1]), "longComment": long.format(n=p["name"].split()[-1]),
+            "details": {"type": part, "detail": detail, "side": side, "returnDate": (today + timedelta(days=days)).isoformat()},
+        })
+    return {"injuries": [{"displayName": teams_meta.team(tid)["fullName"], "injuries": rows} for tid, rows in by_team.items()]}
+
+
 def player_movement() -> dict:
     """Transactions fictives, au format du fichier officiel."""
     r = rng("moves")
@@ -1314,6 +1351,8 @@ def _demo_get(url, params, headers, timeout, source, kind="json"):
         return EMPTY_FEED
     if "googleapis.com" in url or "youtube.com/oembed" in url:
         raise SourceError("YouTube n'est pas simulé en mode démo", status=403, source="YouTube")
+    if "site.api.espn.com" in url:
+        return espn_injuries()
     if "official.nba.com" in url or "ak-static.cms.nba.com" in url:
         raise NotAvailable("rapport des blessures : pas simulé", status=404, source="rapport des blessures")
     return handle(url, params)
