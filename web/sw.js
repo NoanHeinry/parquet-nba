@@ -6,7 +6,7 @@
 // navigateur, ni dans celui d'un intermédiaire comme Cloudflare) : une mise à jour du code est
 // donc visible dès le rechargement suivant, sans mélange de versions.
 
-const VERSION = "1.44.0";
+const VERSION = "1.45.0";
 const STATIC_CACHE = `parquet-static-${VERSION}`;
 const API_CACHE = `parquet-api-${VERSION}`;
 const API_CACHE_MAX = 150;
@@ -71,6 +71,7 @@ const STATIC_ASSETS = [
   "./js/views/draft.js",
   "./js/views/quiz.js",
   "./js/views/pronos.js",
+  "./js/views/accessadmin.js",
   "./js/views/games.js",
   "./js/views/grid.js",
   "./js/views/mystery.js",
@@ -140,8 +141,8 @@ self.addEventListener("fetch", (event) => {
   // Logos et photos de NBA.com : laissés au cache HTTP du navigateur.
   if (url.origin !== self.location.origin) return;
 
-  // Export de calendrier : jamais mis en cache.
-  if (url.pathname.endsWith(".ics")) return;
+  // Export de calendrier et liens d'invitation : jamais par le service worker.
+  if (url.pathname.endsWith(".ics") || url.pathname.startsWith("/acces")) return;
 
   if (url.pathname.startsWith("/api/")) {
     event.respondWith(

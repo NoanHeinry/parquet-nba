@@ -476,6 +476,59 @@ class InterfaceTests(unittest.TestCase):
         self.assertIn("Infirmerie", self.page.inner_text(".team-page, main") if self.page.locator(".team-page").count() else self.page.inner_text("main"))
         self.assertEqual(self.errors, [])
 
+    def test_invitation_access_end_to_end(self):
+        """Accès sur invitation : page fermée, lien du propriétaire, invitation d'une personne, lien à usage unique."""
+        from parquet import access
+
+        access.init("protege", Path(self.tmp.name) / "acces.key")
+        try:
+            visitor = self.browser.new_context(service_workers="block")
+            v = visitor.new_page()
+            v.goto(self.base)
+            self.assertIn("ACCÈS SUR INVITATION", v.inner_text("body").upper())
+            self.assertEqual(v.locator(".menu-fab").count(), 0, "aucun contenu de l'appli")
+            # Le propriétaire ouvre son lien, ajoute son adresse de contact et invite quelqu'un.
+            owner = self.browser.new_context(service_workers="block")
+            o = owner.new_page()
+            o.on("pageerror", lambda e: self.errors.append(str(e)))
+            o.goto(self.base + "acces/" + access.admin_link_token())
+            o.wait_for_selector(".menu-fab")
+            o.goto(self.base + "#/acces-gestion")
+            o.wait_for_selector(".ac-person.is-owner")
+            o.fill(".ac-add input[type=email]", "proprio@exemple.fr")
+            o.get_by_role("button", name="Enregistrer").click()
+            o.wait_for_timeout(300)
+            o.fill(".ac-add input[placeholder='Prénom et nom']", "Marie")
+            o.get_by_role("button", name="Inviter").click()
+            o.wait_for_selector(".ac-link-input")
+            link = o.input_value(".ac-link-input")
+            self.assertIn("/acces/", link)
+            o.click(".menu-fab")
+            self.assertTrue(o.get_by_role("link", name="Gérer les accès").is_visible())
+            # La page fermée affiche maintenant l'adresse ; le lien ouvre l'appli pour Marie, une seule fois.
+            v.reload()
+            self.assertIn("proprio@exemple.fr", v.inner_text("body"))
+            v.goto(link)
+            v.wait_for_selector(".menu-fab")
+            v.click(".menu-fab")
+            self.assertFalse(v.get_by_role("link", name="Gérer les accès").is_visible())
+            other = self.browser.new_context(service_workers="block").new_page()
+            other.goto(link)
+            self.assertIn("déjà été utilisé", other.inner_text("body"))
+            # Le propriétaire voit l'appareil de Marie et peut le retirer.
+            o.goto(self.base + "#/acces-gestion")
+            o.reload()
+            marie = o.locator(".ac-person", has_text="Marie")
+            marie.wait_for()
+            self.assertEqual(marie.locator(".ac-devices li").count(), 1)
+            marie.get_by_role("button", name="Retirer", exact=True).click()
+            o.wait_for_timeout(400)
+            v.reload()
+            self.assertIn("ACCÈS SUR INVITATION", v.inner_text("body").upper())
+            self.assertEqual(self.errors, [])
+        finally:
+            access.init(None, None)
+
     def test_game_page_tabs_and_flow_chart(self):
         self.open("#/match/0012600050")
         self.page.wait_for_selector(".flow-chart")

@@ -83,6 +83,18 @@ function activeHref(hrefs) {
   return best;
 }
 
+// Le propriétaire d'un Parquet sur invitation gère les accès depuis le menu.
+function ownerLink() {
+  const a = h("a", { class: "menu-small", href: "#/acces-gestion", hidden: true }, "Gérer les accès");
+  fetch("/api/moi", { headers: { Accept: "application/json" } })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((r) => {
+      if (r?.data?.admin) a.hidden = false;
+    })
+    .catch(() => {});
+  return a;
+}
+
 function build() {
   if (built) return built;
   const known = new Set(GROUPS.flatMap((g) => g.items.map((it) => it[0])));
@@ -122,7 +134,7 @@ function build() {
     h(
       "div",
       { class: "menu-inner" },
-      h("div", { class: "menu-side" }, tools, h("a", { class: "menu-small", href: "#/etat" }, "État des sources")),
+      h("div", { class: "menu-side" }, tools, h("a", { class: "menu-small", href: "#/etat" }, "État des sources"), ownerLink()),
       nav
     )
   );

@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -321,8 +322,8 @@ class SettingsTests(unittest.TestCase):
             self.assertFalse(settings.youtube_status()["configured"])
 
 
-class AccessCodeTests(unittest.TestCase):
-    """Code d'accès facultatif (hébergement) : tout est fermé tant que le code n'a pas été tapé."""
+class InvitationAccessTests(unittest.TestCase):
+    """Accès sur invitation : tout est fermé, chaque personne reçoit un lien valable une fois."""
 
     @classmethod
     def setUpClass(cls):
@@ -332,7 +333,7 @@ class AccessCodeTests(unittest.TestCase):
         nba.init(Cache(Path(cls.tmp.name) / "c.sqlite3"))
         settings.init(Path(cls.tmp.name) / "settings.json")
         cls.key = Path(cls.tmp.name) / "acces.key"
-        access.init("code-secret", cls.key)
+        access.init("protege", cls.key)
         cls.server = make_server("127.0.0.1", 0)
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
@@ -355,10 +356,12 @@ class AccessCodeTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
-        access._failures.clear()
+        for f in Path(self.tmp.name).glob("acces*"):
+            f.unlink()
+        access.init("protege", self.key)
 
-    def request(self, path, data=None, cookie=None, headers=None):
-        req = urllib.request.Request(self.base + path, data=data, headers=headers or {})
+    def request(self, path, data=None, cookie=None, headers=None, ua="Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile Safari/537.36"):
+        req = urllib.request.Request(self.base + path, data=data, headers={"User-Agent": ua, **(headers or {})})
         if cookie:
             req.add_header("Cookie", cookie)
         try:
@@ -367,73 +370,132 @@ class AccessCodeTests(unittest.TestCase):
         except urllib.error.HTTPError as exc:
             return exc.code, dict(exc.headers), exc.read()
 
-    def login(self, code, next_path="/joueurs"):
-        body = urllib.parse.urlencode({"code": code, "next": next_path}).encode()
-        return self.request("/acces", data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
+    def open_link(self, token, **kw):
+        status, headers, body = self.request(f"/acces/{token}", **kw)
+        cookie = headers.get("Set-Cookie", "").split(";")[0] if status == 303 else None
+        return status, cookie, body
 
-    def test_everything_is_closed_without_the_code(self):
+    def owner(self):
+        status, cookie, _ = self.open_link(access.admin_link_token())
+        self.assertEqual(status, 303)
+        return cookie
+
+    def admin(self, cookie, payload, origin=None):
+        return self.request("/api/acces", data=json.dumps(payload).encode(), cookie=cookie,
+                            headers={"Content-Type": "application/json", "Origin": origin or self.base})
+
+    def test_everything_is_closed_and_shows_the_contact(self):
         status, _, body = self.request("/")
         self.assertEqual(status, 401)
-        self.assertIn("Code d'accès", body.decode())
-        self.assertIn('value="/"', body.decode())
-        status, _, body = self.request("/equipe/1610612738?onglet=profil")
-        self.assertIn('value="/equipe/1610612738?onglet=profil"', body.decode())
+        self.assertIn("Accès sur invitation", body.decode())
+        self.assertNotIn("password", body.decode(), "plus de champ de code")
         status, _, body = self.request("/api/status")
         self.assertEqual(status, 401)
         self.assertTrue(json.loads(body)["access"])
         self.assertEqual(self.request("/js/app.js")[0], 401)
-        self.assertEqual(self.request("/img/icon.svg")[0], 200)  # icône de l'onglet
+        self.assertEqual(self.request("/img/icon.svg")[0], 200)
+        # L'ancien code partagé ne sert plus à rien.
+        self.assertEqual(self.request("/acces", data=b"code=protege", headers={"Content-Type": "application/x-www-form-urlencoded"})[0], 303)
+        self.assertEqual(self.request("/api/status", cookie="parquet_acces=nimportequoi")[0], 401)
+        # L'adresse de contact choisie par le propriétaire apparaît sur la page fermée.
+        owner = self.owner()
+        self.assertEqual(self.admin(owner, {"action": "contact", "email": "moi@exemple.fr"})[0], 200)
+        body = self.request("/")[2].decode()
+        self.assertIn('href="mailto:moi@exemple.fr', body)
+        self.assertEqual(self.admin(owner, {"action": "contact", "email": "pas une adresse"})[0], 400)
 
-    def test_right_code_gives_a_signed_cookie(self):
-        status, headers, _ = self.login("code-secret")
+    def test_owner_link_once_and_owner_only_management(self):
+        token = access.admin_link_token()
+        status, owner, _ = self.open_link(token, ua="Mozilla/5.0 (Windows NT 10.0) Firefox/133.0")
         self.assertEqual(status, 303)
-        self.assertEqual(headers["Location"], "/joueurs")
-        cookie = headers["Set-Cookie"].split(";")[0]
-        self.assertNotIn("code-secret", headers["Set-Cookie"])
-        self.assertIn("HttpOnly", headers["Set-Cookie"])
-        self.assertEqual(self.request("/api/status", cookie=cookie)[0], 200)
-        self.assertEqual(self.request("/js/app.js", cookie=cookie)[0], 200)
-        self.assertEqual(self.request("/api/status", cookie="parquet_acces=faux")[0], 401)
-        # La clé est gardée : le même cookie reste valable après un redémarrage.
-        access.init("code-secret", self.key)
-        self.assertEqual(self.request("/api/status", cookie=cookie)[0], 200)
-        # Changer le code déconnecte tout le monde.
-        access.init("autre-code", self.key)
-        self.assertEqual(self.request("/api/status", cookie=cookie)[0], 401)
-        access.init("code-secret", self.key)
+        self.assertTrue(owner.startswith("parquet_session="))
+        self.assertEqual(self.request("/api/status", cookie=owner)[0], 200)
+        self.assertEqual(self.open_link(token)[0], 410, "le lien du propriétaire ne marche qu'une fois")
+        me = json.loads(self.request("/api/moi", cookie=owner)[2])["data"]
+        self.assertTrue(me["admin"])
+        over = json.loads(self.request("/api/acces", cookie=owner)[2])["data"]
+        self.assertEqual(over["people"][0]["devices"][0]["label"], "Firefox sur Windows")
+        self.assertTrue(over["people"][0]["devices"][0]["current"])
+        # Un lien de propriétaire trop vieux est refusé.
+        old = access.admin_link_token()
+        past = time.time() - 31 * 60
+        os.utime(Path(self.tmp.name) / "acces-admin.jeton", (past, past))
+        self.assertEqual(self.open_link(old)[0], 410)
 
-    def test_wrong_code_redirect_safety_and_lockout(self):
-        status, _, body = self.login("mauvais")
-        self.assertEqual(status, 401)
-        self.assertIn("pas le bon code", body.decode())
-        self.assertEqual(self.login("code-secret", "//exemple.com")[1]["Location"], "/")
-        self.assertEqual(self.login("code-secret", "https://exemple.com")[1]["Location"], "/")
-        self.assertEqual(self.login("code-secret", "/\r\nSet-Cookie: x=1")[1]["Location"], "/")
-        self.assertEqual(self.login("code-secret", "/#/equipe/1610612738")[1]["Location"], "/#/equipe/1610612738")
-        with mock.patch("parquet.access.time.sleep"):
-            for _ in range(access.MAX_FAILURES):
-                self.login("mauvais")
-        status, _, body = self.login("code-secret")
-        self.assertEqual(status, 429)
-        self.assertIn("Trop d'essais", body.decode())
-
-    def test_login_behind_a_tunnel_checks_the_public_origin(self):
-        body = urllib.parse.urlencode({"code": "code-secret", "next": "/"}).encode()
-        form = {"Content-Type": "application/x-www-form-urlencoded"}
-        tunnel = {**form, "Origin": "https://parquet.exemple.fr", "X-Forwarded-Host": "parquet.exemple.fr", "X-Forwarded-Proto": "https"}
-        status, headers, _ = self.request("/acces", data=body, headers=tunnel)
+    def test_invitation_works_once_on_one_device_and_can_be_revoked(self):
+        owner = self.owner()
+        status, _, body = self.admin(owner, {"action": "add", "name": "  Marie   Curie "})
+        self.assertEqual(status, 200)
+        data = json.loads(body)["data"]
+        link = data["link"]
+        self.assertTrue(link.startswith(self.base + "/acces/"))
+        token = link.rsplit("/", 1)[1]
+        status, marie, _ = self.open_link(token)
         self.assertEqual(status, 303)
-        self.assertIn("Secure", headers["Set-Cookie"])
-        status, _, _ = self.request("/acces", data=body, headers={**form, "Origin": "https://autre-site.fr"})
-        self.assertEqual(status, 403)
+        self.assertEqual(self.request("/api/status", cookie=marie)[0], 200)
+        # Transmis à quelqu'un d'autre après usage : il ne marche plus.
+        status, _, body = self.open_link(token)
+        self.assertEqual(status, 410)
+        self.assertIn("déjà été utilisé", body.decode())
+        # Une invitée ne gère pas les accès, ne change ni la clé YouTube ni les photos de tous.
+        self.assertFalse(json.loads(self.request("/api/moi", cookie=marie)[2])["data"]["admin"])
+        self.assertEqual(self.admin(marie, {"action": "add", "name": "Copain"})[0], 403)
+        self.assertEqual(self.request("/api/acces", cookie=marie)[0], 403)
+        key = self.request("/api/settings/youtube", data=json.dumps({"key": ""}).encode(), cookie=marie,
+                           headers={"Content-Type": "application/json", "Origin": self.base})
+        self.assertEqual(key[0], 403)
+        # Le propriétaire retire l'appareil : l'accès est coupé.
+        over = json.loads(self.request("/api/acces", cookie=owner)[2])["data"]
+        person = next(p for p in over["people"] if p["name"] == "Marie Curie")
+        self.assertEqual(len(person["devices"]), 1)
+        self.admin(owner, {"action": "remove-device", "person": person["id"], "device": person["devices"][0]["id"]})
+        self.assertEqual(self.request("/api/status", cookie=marie)[0], 401)
+        # Nouveau lien pour un autre appareil, puis on retire la personne entière.
+        token2 = json.loads(self.admin(owner, {"action": "invite", "person": person["id"]})[2])["data"]["link"].rsplit("/", 1)[1]
+        _, marie2, _ = self.open_link(token2)
+        self.assertEqual(self.request("/api/status", cookie=marie2)[0], 200)
+        self.admin(owner, {"action": "remove-person", "person": person["id"]})
+        self.assertEqual(self.request("/api/status", cookie=marie2)[0], 401)
+        self.assertEqual(self.admin(owner, {"action": "remove-person", "person": over["people"][0]["id"]})[0], 400, "pas le propriétaire")
 
-    def test_logout_and_short_codes(self):
+    def test_expired_and_cancelled_links_and_cross_site_requests(self):
+        owner = self.owner()
+        data = json.loads(self.admin(owner, {"action": "add", "name": "Paul"})[2])["data"]
+        person = next(p for p in data["people"] if p["name"] == "Paul")
+        with mock.patch.object(access, "_now", return_value=int(time.time()) + 49 * 3600):
+            status, _, body = self.open_link(data["link"].rsplit("/", 1)[1])
+        self.assertEqual(status, 410)
+        self.assertIn("expiré", body.decode())
+        link = json.loads(self.admin(owner, {"action": "invite", "person": person["id"]})[2])["data"]
+        pending = next(p for p in link["people"] if p["id"] == person["id"])["invites"][0]
+        self.admin(owner, {"action": "cancel-invite", "person": person["id"], "invite": pending["id"]})
+        self.assertEqual(self.open_link(link["link"].rsplit("/", 1)[1])[0], 410)
+        self.assertEqual(self.admin(owner, {"action": "add", "name": "Pirate"}, origin="https://autre-site.fr")[0], 403)
+        self.assertEqual(self.open_link("../../etc/passwd")[0], 410)
+
+    def test_logout_and_device_labels(self):
         status, headers, _ = self.request("/acces/sortie")
         self.assertEqual(status, 303)
         self.assertIn("Max-Age=0", headers["Set-Cookie"])
-        with self.assertRaises(ValueError):
-            access.init("court", None)
-        access.init("code-secret", self.key)
+        self.assertEqual(access.device_label("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) AppleWebKit Version/18.0 Mobile Safari/604.1"), "Safari sur iPhone")
+        self.assertEqual(access.device_label("Mozilla/5.0 (Macintosh) Chrome/131.0 Safari/537.36 Edg/131.0"), "Edge sur Mac")
+        self.assertEqual(access.device_label(""), "Appareil")
+
+    def test_each_guest_has_their_own_pronostics(self):
+        from parquet import pronos
+
+        pronos.init(Path(self.tmp.name) / "pronos.json")
+        try:
+            owner = self.owner()
+            link = json.loads(self.admin(owner, {"action": "add", "name": "Léa"})[2])["data"]["link"]
+            _, lea, _ = self.open_link(link.rsplit("/", 1)[1])
+            access.allowed("/api/pronos", owner)
+            self.assertEqual(pronos._file(), Path(self.tmp.name) / "pronos.json")
+            access.allowed("/api/pronos", lea)
+            self.assertNotEqual(pronos._file(), Path(self.tmp.name) / "pronos.json")
+            self.assertTrue(pronos._file().name.startswith("pronos-"))
+        finally:
+            pronos.init(None)
 
 
 def tiny_png(width=4, height=5):
@@ -455,7 +517,8 @@ class PhotoRulesTests(unittest.TestCase):
         self.assertFalse(photos.may_edit("8.8.8.8", {}, False))
         self.assertFalse(photos.may_edit("127.0.0.1", {"CF-Connecting-IP": "203.0.113.9"}, False))
         # Avec un code d'accès, celui qui l'a tapé peut le faire de partout.
-        self.assertTrue(photos.may_edit("127.0.0.1", {"CF-Connecting-IP": "203.0.113.9"}, True))
+        self.assertTrue(photos.may_edit("127.0.0.1", {"CF-Connecting-IP": "203.0.113.9"}, True, True))
+        self.assertFalse(photos.may_edit("127.0.0.1", {}, True, False), "accès sur invitation : seulement le propriétaire")
 
     def test_image_kind_comes_from_content(self):
         self.assertEqual(photos.kind_of(tiny_png()), "png")

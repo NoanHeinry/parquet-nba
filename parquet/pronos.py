@@ -33,23 +33,38 @@ def init(path: Path | None) -> None:
     PATH = Path(path) if path else None
 
 
-def _load() -> dict:
+def _file() -> Path | None:
+    """Les pronostics de la personne connectée : chacun les siens quand l'accès est sur invitation
+    (le propriétaire garde pronos.json)."""
     if PATH is None:
+        return None
+    from . import access
+
+    me = access.current()
+    if not access.enabled() or not me or me["admin"]:
+        return PATH
+    return PATH.with_name(f"pronos-{re.sub(r'[^0-9a-f]', '', me['id'])}.json")
+
+
+def _load() -> dict:
+    path = _file()
+    if path is None:
         return {"picks": {}}
     try:
-        data = json.loads(PATH.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
         return data if isinstance(data.get("picks"), dict) else {"picks": {}}
     except (OSError, ValueError, AttributeError):
         return {"picks": {}}
 
 
 def _save(data: dict) -> None:
-    if PATH is None:
+    path = _file()
+    if path is None:
         raise RuntimeError("stockage des pronostics non configuré")
-    PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = PATH.with_suffix(".tmp")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(PATH)
+    tmp.replace(path)
 
 
 def _now() -> datetime:

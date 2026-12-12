@@ -5,7 +5,8 @@ Options :
   --lan              rend l'application accessible depuis les autres appareils du Wi-Fi (téléphone…)
   --demo             lance l'application sur des données de démonstration, sans connexion à NBA.com
   --no-browser       ne pas ouvrir le navigateur automatiquement
-  --code-acces CODE  demande ce code à chaque nouvel appareil (hébergement ; ou variable PARQUET_ACCES)
+  --code-acces CODE  ferme Parquet aux inconnus : accès sur invitation (hébergement ; ou variable PARQUET_ACCES)
+  --lien-admin       crée ton lien de propriétaire (30 minutes, une seule fois) pour gérer les invitations
   --auto-maj         serveur permanent : relance automatique et mises à jour après les tests GitHub
   --diagnostic       teste les sources de données puis s'arrête
   --vider-cache      efface les données mises en cache puis démarre
@@ -98,6 +99,23 @@ def run_diagnostic() -> int:
     return 1 if failures else 0
 
 
+def make_admin_link(address: str, port: int) -> int:
+    """Lien du propriétaire : il faut avoir la main sur la machine pour l'obtenir."""
+    token = access.admin_link_token()
+    address = (address or os.environ.get("PARQUET_ADRESSE") or "").strip().rstrip("/")
+    print("\n  Ton lien de propriétaire (valable 30 minutes, une seule fois) :\n")
+    if address:
+        print(f"    {address}/acces/{token}\n")
+        print("  Ouvre-le sur l'appareil que tu veux utiliser pour gérer les accès.")
+    print(f"  Sur cet appareil même : http://localhost:{port}/acces/{token}")
+    if not address:
+        print(f"  Depuis un autre appareil : https://ton-adresse/acces/{token}")
+    print("\n  Ensuite, dans Parquet : menu › Gérer les accès, pour inviter chaque personne.")
+    if not access.enabled():
+        print("\n  Attention : Parquet n'est pas protégé (aucun PARQUET_ACCES) ; l'accès sur invitation est désactivé.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Parquet, tableau de bord NBA personnel")
     parser.add_argument("--port", type=int, default=8765)
@@ -110,6 +128,8 @@ def main() -> int:
     parser.add_argument("--verifier", action="store_true", help="vérifier en détail chaque source de données (vraies données)")
     parser.add_argument("--vider-cache", action="store_true")
     parser.add_argument("--code-acces", default=None, help="code demandé aux appareils (hébergement accessible depuis Internet)")
+    parser.add_argument("--lien-admin", nargs="?", const="", default=None, metavar="ADRESSE",
+                        help="crée le lien du propriétaire (accès sur invitation), à ouvrir dans les 30 minutes")
     parser.add_argument("--auto-maj", action="store_true", help="serveur permanent : relance en cas d'arrêt et mises à jour automatiques après les tests GitHub")
     args = parser.parse_args()
 
@@ -120,11 +140,10 @@ def main() -> int:
         return autodeploy.supervise([a for a in sys.argv[1:] if a != "--auto-maj"], args.port)
 
     code = args.code_acces if args.code_acces is not None else os.environ.get(access.ENV, "")
-    try:
-        access.init(code, APP_DIR / "data" / "acces.key")
-    except ValueError as exc:
-        print(exc)
-        return 2
+    access.init(code, APP_DIR / "data" / "acces.key")
+
+    if args.lien_admin is not None:
+        return make_admin_link(args.lien_admin, args.port)
 
     if args.demo:
         # Données fictives générées localement : utile pour découvrir l'application hors ligne.
@@ -172,6 +191,10 @@ def main() -> int:
     print(f"\n  Parquet {__version__} est lancé : {url}")
     if args.demo:
         print("  Mode démonstration : joueurs et scores fictifs, aucune connexion à NBA.com.")
+    if access.enabled():
+        print("  Accès sur invitation : chaque personne reçoit son propre lien (menu › Gérer les accès).")
+        if not access.has_admin():
+            print("  Aucun propriétaire pour l'instant : crée ton lien avec « parquet admin » (ou python run.py --lien-admin).")
     if host == "0.0.0.0":
         ip = lan_address()
         if ip:

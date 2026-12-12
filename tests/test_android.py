@@ -192,13 +192,24 @@ class TermuxCommandTests(unittest.TestCase):
 
     def test_access_code_is_stored_privately(self):
         self.assertEqual(self.parquet("code", "court").returncode, 2)
-        self.assertIn("enregistré", self.parquet("code", "code-secret").stdout)
+        self.assertIn("Accès sur invitation activé", self.parquet("code", "code-secret").stdout)
         stored = Path(self.env["HOME"]) / ".parquet-acces"
         self.assertEqual(stored.read_text(), "code-secret")
         self.assertEqual(stored.stat().st_mode & 0o777, 0o600)
         self.assertIn("activé", self.parquet("code").stdout)
         self.parquet("code", "aucun")
         self.assertFalse(stored.exists())
+
+    def test_owner_link(self):
+        token_file = ROOT / "data" / "acces-admin.jeton"
+        try:
+            out = self.parquet("admin", "https://parquet.exemple.fr").stdout
+            self.assertRegex(out, r"https://parquet\.exemple\.fr/acces/[A-Za-z0-9_-]{20,}")
+            self.assertTrue(token_file.exists())
+            self.assertEqual((Path(self.env["HOME"]) / ".parquet-adresse").read_text(), "https://parquet.exemple.fr")
+            self.assertIn("parquet.exemple.fr/acces/", self.parquet("admin").stdout, "adresse retenue")
+        finally:
+            token_file.unlink(missing_ok=True)
 
     def test_help_and_unknown_command(self):
         self.assertIn("parquet maj", self.parquet("aide").stdout)

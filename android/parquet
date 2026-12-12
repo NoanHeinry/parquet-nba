@@ -9,7 +9,8 @@
 #   parquet verifier       vérifie en détail chaque source (format des données compris)
 #   parquet serveur        serveur permanent : Wi-Fi, relance et mises à jour automatiques après les tests
 #   parquet demarrage oui  relance « parquet serveur » à chaque démarrage du téléphone (Termux:Boot)
-#   parquet code XXXXXX    demande ce code aux autres appareils (« parquet code aucun » pour l'enlever)
+#   parquet code XXXXXX    ferme Parquet aux inconnus : accès sur invitation (« parquet code aucun » pour rouvrir)
+#   parquet admin [ADRESSE] crée ton lien de propriétaire (30 min) pour inviter les gens, ex. https://parquet-nba.fr
 #   parquet tunnel JETON   publie Parquet à ton adresse Cloudflare avec le serveur (« parquet tunnel aucun »)
 #
 # Installée par installer-android.sh dans $PREFIX/bin.
@@ -21,6 +22,7 @@ URL="http://localhost:$PORT/"
 PY="${PARQUET_PYTHON:-$APP/.venv/bin/python}"
 ACCES_FILE="$HOME/.parquet-acces"
 TUNNEL_FILE="$HOME/.parquet-tunnel"
+ADRESSE_FILE="$HOME/.parquet-adresse"
 if [ -z "${PARQUET_ACCES:-}" ] && [ -f "$ACCES_FILE" ]; then
   PARQUET_ACCES="$(cat "$ACCES_FILE")"
   export PARQUET_ACCES
@@ -214,7 +216,7 @@ case "${1:-}" in
     ;;
   code)
     if [ -z "${2:-}" ]; then
-      if [ -f "$ACCES_FILE" ]; then echo "Code d'accès : activé (« parquet code aucun » pour l'enlever)."
+      if [ -f "$ACCES_FILE" ]; then echo "Accès sur invitation : activé (« parquet admin » pour ton lien de propriétaire, « parquet code aucun » pour rouvrir)."
       else echo "Code d'accès : aucun. Pour en mettre un : parquet code MonCodeSecret"; fi
     elif [ "$2" = "aucun" ]; then
       rm -f "$ACCES_FILE"
@@ -224,7 +226,18 @@ case "${1:-}" in
       exit 2
     else
       (umask 077 && printf '%s' "$2" > "$ACCES_FILE")
-      echo "Code d'accès enregistré. Relance Parquet (parquet stop, puis parquet serveur) pour l'appliquer."
+      echo "Accès sur invitation activé. Relance Parquet (parquet stop, puis parquet serveur), puis « parquet admin » pour ton lien de propriétaire."
+    fi
+    ;;
+  admin)
+    need_app
+    if [ -n "${2:-}" ]; then printf '%s' "$2" > "$ADRESSE_FILE"; fi
+    ADRESSE=""
+    [ -f "$ADRESSE_FILE" ] && ADRESSE="$(cat "$ADRESSE_FILE")"
+    cd "$APP" && "$PY" run.py --port "$PORT" --lien-admin "$ADRESSE"
+    if [ -z "$ADRESSE" ]; then
+      echo
+      echo "  Astuce : « parquet admin https://ton-adresse » affiche directement le bon lien (adresse retenue)."
     fi
     ;;
   diagnostic)
@@ -236,7 +249,7 @@ case "${1:-}" in
     cd "$APP" && "$PY" run.py --verifier
     ;;
   -h|--help|aide)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     echo "Commande inconnue : $1 (tape « parquet aide »)"

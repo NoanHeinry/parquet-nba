@@ -99,14 +99,14 @@ def remove(player_id: str) -> bool:
     return bool(files)
 
 
-def may_edit(client_ip: str, headers, code_enabled: bool) -> bool:
+def may_edit(client_ip: str, headers, protected: bool, owner: bool = False) -> bool:
     """Qui peut changer les photos (elles s'affichent pour tous les visiteurs) ?
 
-    - avec un code d'accès : toute personne qui a le code (la requête est déjà passée par le contrôle) ;
-    - sans code : seulement depuis la machine elle-même ou le réseau de la maison, pas depuis Internet.
+    - accès sur invitation : seulement le propriétaire ;
+    - sans protection : seulement depuis la machine elle-même ou le réseau de la maison, pas depuis Internet.
     """
-    if code_enabled:
-        return True
+    if protected:
+        return owner
     if any(headers.get(h) for h in ("CF-Connecting-IP", "X-Forwarded-For", "X-Forwarded-Proto", "CF-Visitor")):
         return False  # arrivée par un tunnel (Cloudflare…) : visiteur venu d'Internet
     try:

@@ -182,7 +182,8 @@ La commande `parquet-serveur` sert ensuite à tout :
 |---|---|
 | `parquet-serveur etat` | Parquet tourne-t-il ? Adresses où l'ouvrir |
 | `parquet-serveur tailscale` | l'ouvrir de partout, en privé (voir plus bas) |
-| `parquet-serveur code MonCodeSecret` | protéger Parquet par un code d'accès (`code aucun` pour l'enlever) |
+| `parquet-serveur code MonCodeSecret` | fermer Parquet aux inconnus : accès sur invitation (`code aucun` pour rouvrir) |
+| `parquet-serveur admin https://ton-adresse` | créer ton lien de propriétaire, pour inviter les gens |
 | `parquet-serveur maj` | mise à jour immédiate (sinon, automatique) |
 | `parquet-serveur journal` | voir ce que fait Parquet (Ctrl+C pour sortir) |
 | `parquet-serveur redemarrer`, `arreter` | relancer ou arrêter |
@@ -195,7 +196,7 @@ La commande `parquet-serveur` sert ensuite à tout :
 3. Dans Termux, tape `parquet demarrage oui` : Parquet démarrera tout seul, en mode serveur, à chaque allumage du téléphone. Pour le lancer tout de suite : `parquet serveur`.
 4. Dans les paramètres d'Android, *Applications*, *Termux*, *Batterie* : choisis *Non restreinte*. Laisse le téléphone branché sur le secteur, sur le Wi-Fi.
 
-`parquet serveur` affiche l'adresse à ouvrir depuis tes autres appareils (`http://192.168.1.x:8765`). `parquet code MonCodeSecret` ajoute un code d'accès, `parquet demarrage non` retire le démarrage automatique.
+`parquet serveur` affiche l'adresse à ouvrir depuis tes autres appareils (`http://192.168.1.x:8765`). `parquet code MonCodeSecret` ferme Parquet aux inconnus (accès sur invitation, voir plus bas), `parquet demarrage non` retire le démarrage automatique.
 
 ### Mises à jour automatiques
 
@@ -236,10 +237,11 @@ Il relance aussi le serveur s'il s'arrête par erreur. Pour suivre ce qu'il fait
    parquet tunnel <colle ici la commande donnée par Cloudflare>
    parquet stop
    parquet serveur
+   parquet admin https://parquet.tondomaine.fr
    ```
 
-   `parquet tunnel` refuse de s'activer sans code d'accès : avec une adresse publique, n'importe qui pourrait sinon ouvrir ton Parquet. Le tunnel démarre ensuite avec `parquet serveur`, y compris au démarrage du téléphone si `parquet demarrage oui` est activé. Dans Cloudflare, le tunnel passe à *Healthy* (ou *Connecté*).
-6. **Ouvre `https://parquet.tondomaine.fr`** depuis n'importe où, tape le code une fois par appareil, et installe l'application depuis le menu du navigateur.
+   `parquet tunnel` refuse de s'activer sans protection : avec une adresse publique, n'importe qui pourrait sinon ouvrir ton Parquet. Le tunnel démarre ensuite avec `parquet serveur`, y compris au démarrage du téléphone si `parquet demarrage oui` est activé. Dans Cloudflare, le tunnel passe à *Healthy* (ou *Connecté*).
+6. **Ouvre le lien de propriétaire** affiché par `parquet admin` (valable 30 minutes) sur ton téléphone ou ton ordinateur, puis invite chaque personne depuis le menu, *Gérer les accès* (voir plus bas). Installe l'application depuis le menu du navigateur.
 
 Pour aller plus loin, **Cloudflare Access** (gratuit, *Zero Trust*, *Access*, *Applications*) ajoute une connexion par e-mail devant Parquet : seules les adresses que tu autorises reçoivent un code de connexion. `parquet tunnel aucun` retire le tunnel ; le journal est dans `~/parquet-tunnel.log`.
 
@@ -260,16 +262,23 @@ Chaque appareil s'abonne séparément, avec ses propres réglages. Sur iPhone (i
 Si le téléphone serveur s'éteint ou perd le Wi-Fi, Parquet ne peut plus rien envoyer lui-même. Un service gratuit qui visite ton site régulièrement s'en charge, par exemple [UptimeRobot](https://uptimerobot.com) :
 
 1. crée un compte gratuit, puis *New monitor* ;
-2. type **HTTP(s) - Keyword**, adresse `https://parquet-nba.fr/api/sante` (cette adresse répond sans code d'accès et ne donne que la version), mot-clé `"ok": true`, vérification toutes les 5 minutes ;
+2. type **HTTP(s) - Keyword**, adresse `https://parquet-nba.fr/api/sante` (cette adresse répond sans invitation et ne donne que la version), mot-clé `"ok": true`, vérification toutes les 5 minutes ;
 3. choisis comment être prévenu : e-mail (par défaut), ou l'application UptimeRobot pour une notification sur ton téléphone.
 
 Tu reçois un message quand le site ne répond plus, et un autre quand il revient. Une page de statut publique est aussi proposée, si tu veux la partager.
 
-### Le code d'accès
+### L'accès sur invitation
 
-Avec un code, chaque nouvel appareil voit d'abord une page qui le demande ; une fois tapé, l'appareil s'en souvient pendant un an. Changer le code déconnecte tous les appareils. Après dix essais ratés, la page se bloque un quart d'heure. Le code n'est jamais enregistré dans le navigateur : celui-ci reçoit seulement une signature. Pour se déconnecter d'un appareil : ouvre `/acces/sortie` (par exemple `https://…/acces/sortie`).
+Une fois protégé (`parquet code …`), Parquet est fermé à tout le monde : la page d'accueil n'affiche que le logo, un message et ton adresse de contact. C'est toi qui ouvres l'accès, personne par personne.
 
-Sans tunnel public, le code est facultatif : sur le Wi-Fi de la maison ou derrière Tailscale, seuls tes appareils peuvent joindre Parquet.
+1. **Ton accès de propriétaire** : sur le téléphone serveur, `parquet admin https://ton-adresse` (l'adresse est retenue pour la suite) affiche un lien valable 30 minutes, une seule fois. Ouvre-le sur l'appareil avec lequel tu veux gérer les accès. Sur un Raspberry Pi : `parquet-serveur admin https://ton-adresse`.
+2. **Inviter quelqu'un** : menu › *Gérer les accès*, tape son nom, *Inviter*, puis envoie-lui le lien (SMS, WhatsApp, e-mail). Ce lien ne marche **qu'une fois, sur un seul appareil, pendant 48 heures** : transmis à quelqu'un d'autre après usage, il ne sert plus à rien. Pour un deuxième appareil (ou un autre navigateur), crée-lui un nouveau lien.
+3. **Garder la main** : pour chaque personne, tu vois ses appareils et quand ils sont venus pour la dernière fois. *Retirer* coupe l'accès d'un appareil, *Retirer l'accès* celui de la personne entière.
+4. **Ton adresse de contact** : sur la même page, en bas ; c'est elle que les inconnus voient pour te demander un accès.
+
+Chaque invité a ses propres pronostics ; seul le propriétaire peut changer les photos des joueurs et la clé YouTube. L'appareil reste connecté (cookie gardé jusqu'à 400 jours) ; pour se déconnecter, ouvrir `/acces/sortie`. Pour un autre appareil de propriétaire, crée-toi un lien depuis ta propre fiche (*Lien pour un autre appareil*).
+
+Sans tunnel public, la protection est facultative : sur le Wi-Fi de la maison ou derrière Tailscale, seuls tes appareils peuvent joindre Parquet.
 
 ## Si quelque chose ne s'affiche pas
 

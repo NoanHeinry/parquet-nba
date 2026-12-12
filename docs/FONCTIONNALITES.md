@@ -78,6 +78,7 @@ Un défi du jour (le même toute la journée, à partager) et des parties libres
 - **Téléphone** : tableaux lisibles sur petit écran, vidéos en plein écran qui passent en paysage, installable comme une application (PWA), dernières données disponibles hors ligne.
 - **Thème sombre ou clair**, équipes favorites mises en avant, animations qui suivent le réglage du système (ou coupées d'un bouton).
 - **Habillage « Arena »** : Anton pour les grands noms, Oswald pour les titres, Barlow pour le texte ; noir carbone et orange ballon.
+- **Accès sur invitation** (Parquet hébergé) : fermé aux inconnus, qui voient seulement ton adresse de contact. Tu invites chaque personne avec un lien personnel, valable une fois sur un seul appareil ; tu vois ses appareils et tu peux les retirer. Chaque invité a ses propres pronostics.
 - **État des sources** : chaque source testée sans cache, format compris, pour repérer tout de suite un changement chez NBA.com.
 
 ## Pistes d'amélioration

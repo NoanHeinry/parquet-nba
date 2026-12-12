@@ -223,6 +223,20 @@ def api_agenda_link(q):
     return _no_meta({"path": f"/agenda/{settings.agenda_token(ids)}/{ids_text}.ics", "teams": ids})
 
 
+@route(r"/api/moi")
+def api_me(q):
+    """Qui est connecté : le site est-il protégé, et cette personne gère-t-elle les accès ?"""
+    me = access.current()
+    return _no_meta({"protected": access.enabled(), "name": me["name"] if me else "", "admin": bool(me and me["admin"])})
+
+
+@route(r"/api/acces")
+def api_access(q):
+    if not access.enabled() or not access.is_admin():
+        raise SourceError("Réservé au propriétaire de ce Parquet", status=403, source="Parquet")
+    return _no_meta(access.overview())
+
+
 @route(r"/api/settings")
 def api_settings(q):
     return _no_meta({"youtube": settings.youtube_status()})
@@ -460,15 +474,15 @@ class Handler(BaseHTTPRequestHandler):
         return self._public_scheme() == "https"
 
     def _gate(self, path: str) -> bool:
-        """Vrai si la requête peut continuer ; sinon la réponse « code requis » est déjà envoyée."""
+        """Vrai si la requête peut continuer ; sinon la page « accès sur invitation » est déjà envoyée."""
         if access.allowed(path, self.headers.get("Cookie")):
             return True
         if path.startswith("/api/"):
-            self._json(401, {"error": "Code d'accès requis : recharge la page pour le taper.", "access": True})
+            self._json(401, {"error": "Parquet est accessible sur invitation : recharge la page.", "access": True})
         elif path in ("", "/") or path.endswith(".html") or "." not in path.rsplit("/", 1)[-1]:
-            self._send(401, access.login_page(access.safe_next(self.path)), "text/html; charset=utf-8")
+            self._send(401, access.locked_page(), "text/html; charset=utf-8")
         else:
-            self._send(401, "Code d'accès requis".encode("utf-8"), "text/plain; charset=utf-8")
+            self._send(401, "Accès sur invitation".encode("utf-8"), "text/plain; charset=utf-8")
         return False
 
     def _redirect(self, location: str, cookie: str | None = None) -> None:
@@ -477,37 +491,69 @@ class Handler(BaseHTTPRequestHandler):
             extra["Set-Cookie"] = cookie
         self._send(303, b"", "text/plain; charset=utf-8", extra)
 
-    def _login(self) -> None:
+    def _invitation(self, token: str) -> None:
+        """GET /acces/<jeton> : un lien d'invitation, valable une fois, ouvre l'accès à cet appareil."""
+        session, result = access.redeem(token, self.headers.get("User-Agent") or "")
+        if not session:
+            self._send(410, access.invite_error_page(result), "text/html; charset=utf-8")
+            return
+        self._redirect("/#/", access.set_cookie(session, self._https()))
+
+    def _access_admin(self) -> None:
+        """POST /api/acces {"action", ...} : gestion des accès, réservée au propriétaire."""
+        if not self._same_origin():
+            self._json(403, {"error": "Requête refusée"})
+            return
+        if not access.enabled() or not access.is_admin():
+            self._json(403, {"error": "Réservé au propriétaire de ce Parquet."})
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
-            form = parse_qs(self.rfile.read(min(length, 4096)).decode("utf-8", "replace")) if 0 < length <= 4096 else {}
-        except ValueError:
-            form = {}
-        code = (form.get("code") or [""])[0]
-        target = access.safe_next((form.get("next") or ["/"])[0])
-        if not access.enabled():
-            self._redirect(target)
+            body = json.loads(self.rfile.read(min(length, 4096)) or b"{}") if 0 < length <= 4096 else {}
+            action = str(body.get("action") or "")
+            pid = str(body.get("person") or "")
+            out = {}
+            if action == "add":
+                person = access.add_person(str(body.get("name") or ""))
+                out["link"] = self._invite_url(access.create_invite(person["id"]))
+                out["person"] = person["id"]
+            elif action == "invite":
+                out["link"] = self._invite_url(access.create_invite(pid))
+            elif action == "remove-device":
+                access.remove_device(pid, str(body.get("device") or ""))
+            elif action == "cancel-invite":
+                access.cancel_invite(pid, str(body.get("invite") or ""))
+            elif action == "remove-person":
+                access.remove_person(pid)
+            elif action == "rename":
+                access.rename_person(pid, str(body.get("name") or ""))
+            elif action == "contact":
+                access.set_contact(str(body.get("email") or ""))
+            else:
+                raise ValueError("Action inconnue.")
+        except ValueError as exc:
+            self._json(400, {"error": str(exc)})
             return
-        if not self._same_origin():
-            self._send(403, "Requête refusée".encode("utf-8"), "text/plain; charset=utf-8")
+        except (OSError, AttributeError, TypeError) as exc:
+            self._json(500, {"error": f"Impossible d'enregistrer ({exc.__class__.__name__})"})
             return
-        if access.locked():
-            self._send(429, access.login_page(target, "Trop d'essais ratés. Réessaie dans un quart d'heure."), "text/html; charset=utf-8")
-            return
-        if not access.check(code):
-            error = "Trop d'essais ratés. Réessaie dans un quart d'heure." if access.locked() else "Ce n'est pas le bon code."
-            self._send(401, access.login_page(target, error), "text/html; charset=utf-8")
-            return
-        self._redirect(target, access.set_cookie(self._https()))
+        self._json(200, {"data": {**out, **access.overview()}, "meta": {}})
+
+    def _invite_url(self, token: str) -> str:
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "localhost:8765"
+        return f"{self._public_scheme() or 'http'}://{host}/acces/{token}"
 
     def do_POST(self) -> None:
         if self._force_https():
             return
         path = urlsplit(self.path).path
         if path == "/acces":
-            self._login()
+            self._redirect("/")  # ancien formulaire du code partagé : il n'existe plus
             return
         if not self._gate(path):
+            return
+        if path == "/api/acces":
+            self._access_admin()
             return
         if path.startswith("/api/push/"):
             self._push(path)
@@ -526,6 +572,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._same_origin():
             self._json(403, {"error": "Requête refusée"})
+            return
+        if access.enabled() and not access.is_admin():
+            self._json(403, {"error": "Seul le propriétaire de ce Parquet peut changer la clé YouTube."})
             return
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -597,7 +646,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._same_origin():
             self._json(403, {"error": "Requête refusée"})
             return
-        if not photos.may_edit(self.client_address[0], self.headers, access.enabled()):
+        if not photos.may_edit(self.client_address[0], self.headers, access.enabled(), access.is_admin()):
             self._json(
                 403,
                 {"error": "Depuis Internet, changer une photo demande un code d'accès sur le site (commande « parquet code »), pour que personne d'autre ne puisse le faire. Sinon, fais-le depuis le Wi-Fi de la maison."},
@@ -681,8 +730,10 @@ class Handler(BaseHTTPRequestHandler):
             if access.allowed(path, self.headers.get("Cookie")):
                 self._redirect("/")
             else:
-                target = access.safe_next(parse_qs(parts.query).get("next", ["/"])[0])
-                self._send(401, access.login_page(target), "text/html; charset=utf-8")
+                self._send(401, access.locked_page(), "text/html; charset=utf-8")
+            return
+        if path.startswith("/acces/"):
+            self._invitation(path[len("/acces/"):])
             return
         if path.startswith("/agenda/"):
             self._agenda(path)  # lu par l'application d'agenda, sans le code d'accès : protégé par son jeton
@@ -727,7 +778,7 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 return  # la page a été fermée avant la fin de la réponse
             except SourceError as exc:
-                status = 404 if exc.status == 404 else 502
+                status = 404 if exc.status == 404 else 403 if (exc.status == 403 and exc.source == "Parquet") else 502
                 self._json(status, {"error": str(exc), "source": exc.source})
             except Exception as exc:  # noqa: BLE001
                 traceback.print_exc(file=sys.stderr)

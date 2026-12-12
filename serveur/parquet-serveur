@@ -7,7 +7,8 @@
 #   parquet-serveur maj            met Parquet à jour maintenant (sinon : automatique, après les tests GitHub)
 #   parquet-serveur redemarrer     relance Parquet
 #   parquet-serveur arreter        arrête Parquet (il ne redémarrera qu'avec « redemarrer »)
-#   parquet-serveur code CODE      protège Parquet par un code d'accès (« code aucun » pour l'enlever)
+#   parquet-serveur code CODE      ferme Parquet aux inconnus : accès sur invitation (« code aucun » pour rouvrir)
+#   parquet-serveur admin [ADRESSE] crée ton lien de propriétaire (30 min) pour inviter les gens
 #   parquet-serveur tailscale      rend Parquet accessible partout, en privé, avec Tailscale
 #   parquet-serveur verifier       vérifie en détail chaque source de données
 
@@ -132,6 +133,9 @@ case "${1:-etat}" in
   code)
     set_code "${2:-}"
     ;;
+  admin)
+    cd "$PARQUET_DIR" && as_user "$PARQUET_DIR/.venv/bin/python" run.py --lien-admin "${2:-}"
+    ;;
   tailscale)
     tailscale_setup
     ;;
@@ -139,7 +143,7 @@ case "${1:-etat}" in
     cd "$PARQUET_DIR" && as_user "$PARQUET_DIR/.venv/bin/python" run.py --verifier
     ;;
   -h|--help|aide)
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     echo "Commande inconnue : $1 (tape « parquet-serveur aide »)"

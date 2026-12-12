@@ -20,6 +20,7 @@ import * as infos from "./views/infos.js";
 import * as draft from "./views/draft.js";
 import * as quiz from "./views/quiz.js";
 import * as pronos from "./views/pronos.js";
+import * as accessAdmin from "./views/accessadmin.js";
 import * as gamesHub from "./views/games.js";
 import * as grid from "./views/grid.js";
 import * as mystery from "./views/mystery.js";
@@ -232,6 +233,7 @@ route("/comparer/(\\d+)/(\\d+)", compare.render, "comparer");
 route("/draft", draft.render, "draft");
 route("/draft/(\\d{4})", draft.render, "draft");
 route("/draft/equipe/(\\d+)", draft.renderTeam, "draft");
+route("/acces-gestion", accessAdmin.render, "acces");
 route("/pronos", pronos.render, "pronos");
 route("/pronos/(\\d{4}-\\d{2}-\\d{2})", pronos.render, "pronos");
 route("/jeux", gamesHub.render, "jeux");
@@ -260,7 +262,7 @@ initBackNav();
 const outlet = document.getElementById("main");
 
 // Version de l'interface : elle doit correspondre à celle du serveur (parquet/__init__.py).
-const APP_VERSION = "1.44.0";
+const APP_VERSION = "1.45.0";
 document.documentElement.dataset.version = APP_VERSION;
 
 // Compare deux numéros de version (1.5.0 < 1.12.0).

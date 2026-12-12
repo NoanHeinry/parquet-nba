@@ -168,7 +168,7 @@ Le navigateur ne parle qu'au serveur, qui interroge les sources, met les répons
 - **Mode démo** : données fictives au format exact de NBA.com, générées à graine fixe, pour essayer sans connexion, tester et régénérer les captures.
 - **Calendrier** : export iCalendar (RFC 5545) et abonnement webcal protégé par un jeton HMAC.
 - **Notifications push** : Web Push (RFC 8291, VAPID) en Python pur si besoin.
-- **Sécurité** : textes des sources jamais insérés en HTML, serveur local par défaut, code d'accès facultatif (cookie `HttpOnly` signé, comparaisons à temps constant, essais limités).
+- **Sécurité** : textes des sources jamais insérés en HTML, serveur local par défaut, accès sur invitation (liens personnels à usage unique, session par appareil gardée en empreinte SHA-256, révocable à tout moment).
 
 </details>
 
@@ -191,7 +191,8 @@ python scripts/captures.py                        # régénère les captures de 
 | `--port` | Port d'écoute (8765 par défaut) |
 | `--lan` | Accès depuis le Wi-Fi de la maison |
 | `--no-browser` | Ne pas ouvrir le navigateur |
-| `--code-acces` | Code demandé à chaque nouvel appareil (aussi `PARQUET_ACCES`) |
+| `--code-acces` | Ferme Parquet aux inconnus : accès sur invitation (aussi `PARQUET_ACCES`) |
+| `--lien-admin` | Crée ton lien de propriétaire (30 minutes, une seule fois) |
 | `--auto-maj` | Mises à jour automatiques quand la pipeline est verte |
 | `--diagnostic` / `--verifier` | Teste les sources (en détail, format compris) puis s'arrête |
 | `--vider-cache` | Vide le cache |
@@ -215,7 +216,7 @@ parquet-nba/
 │   ├── games.py            données des jeux (grille, parcours, draft)
 │   ├── pronos.py           pronostics
 │   ├── push.py, webpush.py notifications push
-│   ├── access.py           code d'accès facultatif
+│   ├── access.py           accès sur invitation (personnes, appareils, liens)
 │   ├── autodeploy.py       déploiement automatique avec retour arrière
 │   ├── wiki.py             biographies (Wikidata, Wikipédia)
 │   └── demo.py             données de démonstration
