@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="#-essayer-en-30-secondes">Essayer</a> ·
-  <a href="#-visite-guidée">Visite guidée</a> ·
+  <a href="#essayer-en-30-secondes">Essayer</a> ·
+  <a href="#visite-guidée">Visite guidée</a> ·
   <a href="docs/FONCTIONNALITES.md">Toutes les fonctionnalités</a> ·
   <a href="docs/GUIDE-UTILISATEUR.md">Guide d'utilisation</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a>
@@ -26,7 +26,7 @@
 
 ## En un coup d'œil
 
-| 🏀 Le direct | 📚 L'encyclopédie | 🎮 Les jeux |
+| Le direct | L'encyclopédie | Les jeux |
 | --- | --- | --- |
 | Scores en temps réel | 5 000+ joueurs depuis 1946 | Pronostics de la nuit |
 | Scénario du match, carte des tirs | Les 30 franchises en profondeur | La grille (3 niveaux) |
@@ -36,7 +36,7 @@
 
 Les données viennent des sources publiques de NBA.com, de Wikipédia, d'ESPN et de YouTube, sans compte. Tout est en français : dates, mesures, postes, trophées, horaires à l'heure de Paris.
 
-## 🚀 Essayer en 30 secondes
+## Essayer en 30 secondes
 
 ```bash
 git clone https://github.com/NoanHeinry/parquet-nba.git && cd parquet-nba
@@ -52,7 +52,7 @@ L'application s'ouvre sur `http://localhost:8765/`. Ou en un double-clic :
 
 Le [guide d'utilisation](docs/GUIDE-UTILISATEUR.md) explique l'accès depuis le téléphone, l'hébergement permanent, l'adresse à soi avec Cloudflare et le dépannage.
 
-## 👀 Visite guidée
+## Visite guidée
 
 ### Le direct
 
@@ -114,9 +114,9 @@ Le [guide d'utilisation](docs/GUIDE-UTILISATEUR.md) explique l'accès depuis le 
 | --- | --- |
 | ![Menu plein écran](docs/captures/17-menu.png) | <img src="docs/captures/11-mobile.png" alt="Accueil sur téléphone" width="260"> |
 
-👉 Le détail de chaque rubrique : **[toutes les fonctionnalités](docs/FONCTIONNALITES.md)**.
+Le détail de chaque rubrique : **[toutes les fonctionnalités](docs/FONCTIONNALITES.md)**.
 
-## 🛠️ Sous le capot
+## Sous le capot
 
 | Couche | Choix | Pourquoi |
 | --- | --- | --- |
@@ -172,7 +172,7 @@ Le navigateur ne parle qu'au serveur, qui interroge les sources, met les répons
 
 </details>
 
-## ✅ Tests et déploiement
+## Tests et déploiement
 
 ```bash
 python -m unittest discover -s tests -t . -v      # tests unitaires et d'interface (Playwright + Chromium)
@@ -228,7 +228,7 @@ parquet-nba/
 
 </details>
 
-## 📄 Données et licence
+## Données et licence
 
 - **Code** : licence [MIT](LICENSE).
 - **Polices** : Anton, Oswald et Barlow, sous licence SIL Open Font License (`web/fonts/`).
