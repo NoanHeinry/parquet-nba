@@ -371,7 +371,12 @@ class InvitationAccessTests(unittest.TestCase):
             return exc.code, dict(exc.headers), exc.read()
 
     def open_link(self, token, **kw):
+        """Ouvre le lien (la page d'invitation), puis touche le bouton : seul ce dernier l'utilise."""
         status, headers, body = self.request(f"/acces/{token}", **kw)
+        if status != 200:
+            return status, None, body
+        self.assertIn(b"Ouvrir Parquet sur cet appareil", body)
+        status, headers, body = self.request(f"/acces/{token}", data=b"", headers={"Origin": self.base}, **kw)
         cookie = headers.get("Set-Cookie", "").split(";")[0] if status == 303 else None
         return status, cookie, body
 
@@ -467,11 +472,33 @@ class InvitationAccessTests(unittest.TestCase):
         self.assertEqual(status, 410)
         self.assertIn("expiré", body.decode())
         link = json.loads(self.admin(owner, {"action": "invite", "person": person["id"]})[2])["data"]
-        pending = next(p for p in link["people"] if p["id"] == person["id"])["invites"][0]
+        pending = next(p for p in link["people"] if p["id"] == person["id"])["invites"][-1]
         self.admin(owner, {"action": "cancel-invite", "person": person["id"], "invite": pending["id"]})
         self.assertEqual(self.open_link(link["link"].rsplit("/", 1)[1])[0], 410)
         self.assertEqual(self.admin(owner, {"action": "add", "name": "Pirate"}, origin="https://autre-site.fr")[0], 403)
         self.assertEqual(self.open_link("../../etc/passwd")[0], 410)
+
+    def test_link_previews_do_not_use_the_invitation(self):
+        """Discord, WhatsApp… ouvrent le lien pour l'aperçu : ça ne doit pas le consommer."""
+        owner = self.owner()
+        link = json.loads(self.admin(owner, {"action": "add", "name": "Hugo Martin"})[2])["data"]["link"]
+        token = link.rsplit("/", 1)[1]
+        for bot in ("Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)", "WhatsApp/2.23", "facebookexternalhit/1.1"):
+            status, headers, body = self.request(f"/acces/{token}", ua=bot)
+            self.assertEqual(status, 200)
+            self.assertNotIn("Set-Cookie", headers)
+            self.assertIn("no-store", headers.get("Cache-Control", ""))
+            self.assertIn(b"Bienvenue Hugo", body)
+        # Un formulaire envoyé depuis un autre site ne l'utilise pas non plus.
+        self.assertEqual(self.request(f"/acces/{token}", data=b"", headers={"Origin": "https://autre-site.fr"})[0], 403)
+        status, cookie, _ = self.open_link(token)
+        self.assertEqual(status, 303)
+        self.assertEqual(self.request("/api/status", cookie=cookie)[0], 200)
+        self.assertEqual(self.open_link(token)[0], 410)
+        # Le lien du propriétaire aussi.
+        admin = access.admin_link_token()
+        self.assertEqual(self.request(f"/acces/{admin}", ua="Discordbot/2.0")[0], 200)
+        self.assertEqual(self.open_link(admin)[0], 303)
 
     def test_logout_and_device_labels(self):
         status, headers, _ = self.request("/acces/sortie")

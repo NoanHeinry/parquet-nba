@@ -492,6 +492,7 @@ class InterfaceTests(unittest.TestCase):
             o = owner.new_page()
             o.on("pageerror", lambda e: self.errors.append(str(e)))
             o.goto(self.base + "acces/" + access.admin_link_token())
+            o.get_by_role("button", name="Ouvrir Parquet sur cet appareil").click()
             o.wait_for_selector(".menu-fab")
             o.goto(self.base + "#/acces-gestion")
             o.wait_for_selector(".ac-person.is-owner")
@@ -508,13 +509,16 @@ class InterfaceTests(unittest.TestCase):
             # La page fermée affiche maintenant l'adresse ; le lien ouvre l'appli pour Marie, une seule fois.
             v.reload()
             self.assertIn("proprio@exemple.fr", v.inner_text("body"))
+            other_preview = self.browser.new_context(service_workers="block").new_page()
+            other_preview.goto(link)  # comme l'aperçu d'une messagerie : rien n'est consommé
+            self.assertIn("BIENVENUE MARIE", other_preview.inner_text("body").upper())
             v.goto(link)
+            v.get_by_role("button", name="Ouvrir Parquet sur cet appareil").click()
             v.wait_for_selector(".menu-fab")
             v.click(".menu-fab")
             self.assertFalse(v.get_by_role("link", name="Gérer les accès").is_visible())
-            other = self.browser.new_context(service_workers="block").new_page()
-            other.goto(link)
-            self.assertIn("déjà été utilisé", other.inner_text("body"))
+            other_preview.goto(link)
+            self.assertIn("déjà été utilisé", other_preview.inner_text("body"))
             # Le propriétaire voit l'appareil de Marie et peut le retirer.
             o.goto(self.base + "#/acces-gestion")
             o.reload()

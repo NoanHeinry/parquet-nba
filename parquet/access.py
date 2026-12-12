@@ -257,6 +257,40 @@ def admin_link_token() -> str:
     return token
 
 
+def _admin_token_ok(token: str) -> bool:
+    """Le lien du propriétaire est-il encore bon ? (sans le consommer)"""
+    path = _admin_token_path()
+    if path is None or not token:
+        return False
+    try:
+        stored = path.read_text(encoding="utf-8").strip()
+        fresh = time.time() - path.stat().st_mtime < ADMIN_LINK_MINUTES * 60
+    except OSError:
+        return False
+    return fresh and secrets.compare_digest(stored, _hash(token))
+
+
+def peek(token: str) -> tuple[str | None, str]:
+    """Regarde un lien d'invitation sans le consommer : (prénom, "ok") ou (None, raison du refus).
+
+    Ouvrir le lien (GET) ne fait que ça : les messageries (Discord, WhatsApp, iMessage…) ouvrent les
+    liens d'elles-mêmes pour en faire un aperçu, et ne doivent pas brûler l'invitation. Seul le bouton
+    de la page (POST) l'utilise."""
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,64}", token or ""):
+        return None, "invalid"
+    with _lock:
+        if _admin_token_ok(token):
+            owner = next((p for p in _load()["people"] if p.get("admin")), None)
+            return (owner["name"] if owner else "Propriétaire"), "ok"
+        h = _hash(token)
+        now = _now()
+        for person in _load()["people"]:
+            for inv in person.get("invites") or []:
+                if secrets.compare_digest(inv["hash"], h):
+                    return (person["name"], "ok") if inv["expires"] >= now else (None, "expired")
+    return None, "used"
+
+
 def _take_admin_token(token: str) -> bool:
     path = _admin_token_path()
     if path is None or not token:
@@ -464,6 +498,19 @@ def locked_page() -> bytes:
         + '<p class="small">Tu as reçu un lien d\'invitation ? Ouvre-le directement sur l\'appareil (et le navigateur) avec lequel tu veux utiliser Parquet : il ne marche qu\'une fois.</p>',
         "Parquet · accès sur invitation",
     )
+
+
+def invite_page(name: str) -> bytes:
+    """Page du lien d'invitation : le bouton (et lui seul) ouvre l'accès sur cet appareil."""
+    first = html.escape((name or "").split(" ")[0])
+    return _page(
+        f"Bienvenue {first}" if first else "Bienvenue",
+        "<p>Ce lien t'ouvre Parquet sur <b>cet appareil</b>, dans ce navigateur. Il ne marche qu'une fois : "
+        "ouvre-le bien là où tu veux utiliser Parquet.</p>"
+        '<form method="post"><button class="mail" type="submit">Ouvrir Parquet sur cet appareil</button></form>'
+        '<p class="small">Pas le bon appareil ? Ne touche pas le bouton : envoie-toi le lien et ouvre-le sur le bon.</p>',
+        "Parquet · invitation",
+    ).replace(b".mail {", b"button.mail { border: 0; cursor: pointer; font-size: 16px; }\n  .mail {", 1)
 
 
 def invite_error_page(reason: str) -> bytes:

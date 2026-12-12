@@ -414,7 +414,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store" if content_type.startswith("application/json") else "no-cache")
+        if "Cache-Control" not in (extra or {}):
+            self.send_header("Cache-Control", "no-store" if content_type.startswith("application/json") else "no-cache")
         self._send_cdn_headers()
         self.send_header("X-Content-Type-Options", "nosniff")
         for key, value in (extra or {}).items():
@@ -491,11 +492,23 @@ class Handler(BaseHTTPRequestHandler):
             extra["Set-Cookie"] = cookie
         self._send(303, b"", "text/plain; charset=utf-8", extra)
 
-    def _invitation(self, token: str) -> None:
-        """GET /acces/<jeton> : un lien d'invitation, valable une fois, ouvre l'accès à cet appareil."""
+    def _invitation(self, token: str, use: bool) -> None:
+        """/acces/<jeton> : GET montre la page d'invitation sans rien consommer (les aperçus de liens
+        des messageries l'ouvrent d'eux-mêmes) ; POST (le bouton) ouvre l'accès à cet appareil."""
+        no_store = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Referrer-Policy": "same-origin"}
+        if not use:
+            name, result = access.peek(token)
+            if name is None:
+                self._send(410, access.invite_error_page(result), "text/html; charset=utf-8", no_store)
+            else:
+                self._send(200, access.invite_page(name), "text/html; charset=utf-8", no_store)
+            return
+        if not self._same_origin():
+            self._send(403, "Requête refusée".encode("utf-8"), "text/plain; charset=utf-8")
+            return
         session, result = access.redeem(token, self.headers.get("User-Agent") or "")
         if not session:
-            self._send(410, access.invite_error_page(result), "text/html; charset=utf-8")
+            self._send(410, access.invite_error_page(result), "text/html; charset=utf-8", no_store)
             return
         self._redirect("/#/", access.set_cookie(session, self._https()))
 
@@ -549,6 +562,9 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/acces":
             self._redirect("/")  # ancien formulaire du code partagé : il n'existe plus
+            return
+        if path.startswith("/acces/") and path != "/acces/sortie":
+            self._invitation(path[len("/acces/"):], use=True)
             return
         if not self._gate(path):
             return
@@ -733,7 +749,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(401, access.locked_page(), "text/html; charset=utf-8")
             return
         if path.startswith("/acces/"):
-            self._invitation(path[len("/acces/"):])
+            self._invitation(path[len("/acces/"):], use=False)
             return
         if path.startswith("/agenda/"):
             self._agenda(path)  # lu par l'application d'agenda, sans le code d'accès : protégé par son jeton
