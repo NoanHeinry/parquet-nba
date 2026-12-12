@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://parquet-nba.fr"><b>parquet-nba.fr</b></a> (accès sur invitation) ·
   <a href="#essayer-en-30-secondes">Essayer</a> ·
   <a href="#visite-guidée">Visite guidée</a> ·
   <a href="docs/FONCTIONNALITES.md">Toutes les fonctionnalités</a> ·
@@ -33,6 +34,8 @@
 | Multi-matchs, vidéos, clés du match | Drafts, palmarès, records | Le parcours mystère |
 | Blessures et date de retour | Comparateur, face-à-face | Draft ton 5, Plus ou moins |
 | Alertes push, mode anti-spoiler | Course aux playoffs et aux trophées | Qui est-ce ? |
+
+**En ligne : [parquet-nba.fr](https://parquet-nba.fr)**, sur invitation. La page d'accueil indique comment demander un accès ; chaque invité reçoit un lien personnel, valable sur un seul appareil.
 
 Les données viennent des sources publiques de NBA.com, de Wikipédia, d'ESPN et de YouTube, sans compte. Tout est en français : dates, mesures, postes, trophées, horaires à l'heure de Paris.
 
