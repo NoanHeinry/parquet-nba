@@ -1,7 +1,8 @@
 """Régénère les captures d'écran de la documentation (docs/captures/) à partir du mode démo.
 
     pip install playwright && python -m playwright install chromium
-    python scripts/captures.py
+    python scripts/captures.py              # toutes les captures
+    python scripts/captures.py 27 28        # seulement celles dont le nom commence ainsi
 
 Les logos et photos de NBA.com ne sont pas utilisés : ils sont remplacés par des pastilles
 aux couleurs des équipes, pour que le dépôt ne contienne aucune image appartenant à la NBA.
@@ -20,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
-from parquet import demo, nba, teams_meta  # noqa: E402
+from parquet import demo, games, nba, pronos, teams_meta  # noqa: E402
 from parquet.cache import Cache  # noqa: E402
 from parquet.server import make_server  # noqa: E402
 
@@ -64,8 +65,11 @@ def main() -> None:
     base = f"http://127.0.0.1:{server.server_address[1]}/"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     OUT.mkdir(parents=True, exist_ok=True)
-    for old in OUT.glob("*.png"):
-        old.unlink()
+    wanted = sys.argv[1:]
+    if not wanted:
+        for old in OUT.glob("*.png"):
+            old.unlink()
+    pronos.init(Path(tmp.name) / "pronos.json")
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get("PARQUET_CHROMIUM") or None, args=["--no-sandbox"])
@@ -77,6 +81,8 @@ def main() -> None:
             return ctx
 
         def shot(page, name, hash_, *, before=None, scroll=0, full=False, clip=None, element=None):
+            if wanted and not any(name.startswith(w) for w in wanted):
+                return
             page.goto(base + hash_)
             page.wait_for_load_state("networkidle")
             page.wait_for_timeout(1600)  # fin des animations d'entrée
@@ -195,6 +201,81 @@ def main() -> None:
         shot(page, "25-equipes-attaque-defense.png", "#/equipes/stats", before=lambda p: p.wait_for_selector(".eff-team"), scroll=430)
         shot(page, "26-face-a-face.png", "#/face-a-face/1610612738/1610612747", before=lambda p: p.wait_for_selector(".h2h-game"))
         shot(page, "15-transactions.png", "#/infos/mouvements", before=lambda p: p.wait_for_selector(".move-row"))
+
+        # Pronostics : un match choisi, avec l'écart en bonus.
+        def pick(p):
+            p.wait_for_selector(".pr-game.is-open")
+            card = p.locator(".pr-game.is-open").first
+            card.locator(".pr-team").nth(1).click()
+            p.wait_for_timeout(300)
+            card.locator(".pr-margins .chip").nth(1).click()
+            p.wait_for_timeout(500)
+
+        shot(page, "27-pronostics.png", "#/pronos", before=pick, scroll=330)
+
+        # Jeux : les données des franchises sont préparées une fois pour toutes.
+        if not wanted or any(w[:2] in ("28", "29", "30") for w in wanted):
+            games.franchises_by_player(wait=True)
+
+        def api(p, path):
+            return p.evaluate(f"async () => (await (await fetch('/api{path}')).json()).data")
+
+        def answer(p, text):
+            p.fill(".gm-input", text)
+            p.wait_for_selector(".gm-suggest li")
+            p.keyboard.press("Enter")
+            p.wait_for_timeout(400)
+
+        def grid_game(p):
+            p.wait_for_selector(".gr-board")
+            g = api(p, "/jeux/grille?graine=docs")
+            idx = api(p, "/players/index")
+            names = {r[0]: f"{r[1]} {r[2]}" for r in idx["rows"]}
+            for i, j in ((0, 0), (1, 2), (2, 1)):
+                p.locator(".gr-board > *").nth(5 + i * 4 + j).click()
+                answer(p, names[g["cells"][i][j][-1][0]])
+            p.locator("button.gr-cell").first.click()
+            p.get_by_role("button", name="Un indice").click()
+            p.get_by_role("button", name="Un autre indice").click()
+            p.wait_for_timeout(300)
+            p.keyboard.press("Escape")
+            p.wait_for_timeout(300)
+
+        grid_game.keeps_pointer = True
+        shot(page, "28-grille.png", "#/jeux/grille/docs", before=grid_game)
+
+        def mystery_game(p):
+            p.wait_for_selector(".my-path li")
+            idx = api(p, "/players/index")
+            m = api(p, "/jeux/parcours?graine=docs")
+            others = [f"{r[1]} {r[2]}" for r in idx["rows"] if f"{r[1]} {r[2]}" != m["name"]][:3]
+            for name in others:
+                answer(p, name)
+
+        shot(page, "29-parcours.png", "#/jeux/parcours/docs", before=mystery_game)
+
+        def draft_game(p):
+            p.wait_for_selector(".dg-player")
+            d = api(p, "/jeux/draft?graine=docs")
+            for rd in d["rounds"]:
+                best = max(range(len(rd["players"])), key=lambda k: rd["players"][k]["impact"] - (k % 3))
+                p.locator(".dg-player").nth(best).click()
+                p.wait_for_timeout(250)
+
+        shot(page, "30-draft-ton-5.png", "#/jeux/draft/docs", before=draft_game)
+
+        def all_injuries(p):
+            p.wait_for_selector(".inj-game")
+            p.get_by_role("button", name="Tous les blessés (retour estimé)").click()
+            p.wait_for_selector(".inf-row")
+            p.locator(".inf-more summary").first.click()
+            p.wait_for_timeout(300)
+
+        # Les dates de retour de la démo sont calculées pour le 14 octobre 2026 : on fige l'horloge à ce jour-là.
+        if not wanted or any(w.startswith("31") for w in wanted):
+            frozen = context().new_page()
+            frozen.clock.set_fixed_time("2026-10-14T20:00:00")
+            shot(frozen, "31-blessures-details.png", "#/infos", before=all_injuries, scroll=380)
         browser.close()
     server.shutdown()
     tmp.cleanup()
